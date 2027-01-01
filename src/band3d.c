@@ -13920,6 +13920,7 @@ typedef struct {
     uint8_t alpha;                      // see-through (a screen's overlay): its opacity x 255, 0 solid     // a flipbook (fx 1: cols x rows frames at fps) or fire (fx 2)
     float * runs;               // a box (lo, hi) for each RUN_TRIS triangles, for venue3d_hit: made when first asked
     float * uv0;                // (a flipbook's or fire's own UVs, which its frame or flicker moves)
+    uint8_t * fade;             // (a wall of fire: how much of each corner there is, none where the sheet ends at its sides. NULL: all of all of them)
     int frame;
     int bit, nbit;              // the small things in it, each a stretch of its triangles (venue_bits): the first, and how many
     bool some_out;              // some of them are out of this shot (venue3d_aside)
@@ -14049,6 +14050,7 @@ void venue3d_free(Venue3D * v)
         free(v->parts[i].xyz);
         free(v->parts[i].uv);
         free(v->parts[i].uv0);
+        free(v->parts[i].fade);
         free(v->parts[i].xyz0);
         free(v->parts[i].piece);
         free(v->parts[i].amb);
@@ -14859,6 +14861,82 @@ static void vpics_close(VPics * v)
     free(v->bytes);
 }
 
+// A wall of fire ends somewhere: castle's bonfire is five sheets round its stack, and two of them don't close. World Tour's flame repeats across them, so there it was cut in a straight line, top to bottom, in the
+// middle of a tongue, with the crowd behind it. Out at those sides. (A torch's card is a third of the picture wide, one tongue of it with nothing either side: as it is)
+static void flame_ends(V3Part * p)
+{
+    enum { MOST = 1024 };
+    if (p->vc < 4 || p->vc > MOST || p->tc > MOST * 2)
+        return;
+#ifndef __vita__
+    if (getenv("GHV_OLDFLAMES"))
+        return;     // tests: as it was
+#endif
+    int * const same = malloc((size_t)p->vc * 2 * sizeof(int)), * const sheet = same ? same + p->vc : NULL;
+    uint8_t * const fade = malloc((size_t)p->vc);
+    if (!same || !fade) {
+        free(same), free(fade);
+        return;
+    }
+    memset(fade, 255, (size_t)p->vc);
+    // (which corners are one place: where a sheet closes on itself the picture's two ends meet)
+    for (int i = 0; i < p->vc; i++) {
+        same[i] = i, sheet[i] = i;
+        for (int j = 0; j < i; j++) {
+            const float * a = p->xyz + i * 3, * b = p->xyz + j * 3;
+            if (fabsf(a[0] - b[0]) < 0.002f && fabsf(a[1] - b[1]) < 0.002f && fabsf(a[2] - b[2]) < 0.002f) {
+                same[i] = same[j];
+                break;
+            }
+        }
+    }
+    // (and which sheet each is of)
+    for (bool more = true; more;) {
+        more = false;
+        for (int t = 0; t < p->tc; t++) {
+            int least = MOST;
+            for (int k = 0; k < 3; k++)
+                least = sheet[same[p->idx[t * 3 + k]]] < least ? sheet[same[p->idx[t * 3 + k]]] : least;
+            for (int k = 0; k < 3; k++) {
+                int * const w = &sheet[same[p->idx[t * 3 + k]]];
+                more |= *w != least, *w = least;
+            }
+        }
+    }
+    int ends = 0;
+    for (int t = 0; t < p->tc; t++)
+        for (int k = 0; k < 3; k++) {
+            const int a = p->idx[t * 3 + k], b = p->idx[t * 3 + (k + 1) % 3], sa = same[a], sb = same[b];
+            const float du = fabsf(p->uv[a * 2] - p->uv[b * 2]), dv = fabsf(p->uv[a * 2 + 1] - p->uv[b * 2 + 1]);
+            if (dv < 0.03f || dv < du)
+                continue;               // (along it, not up it)
+            int of = 0;
+            for (int q = 0; q < p->tc && of < 2; q++)
+                for (int e = 0; e < 3; e++) {
+                    const int c = same[p->idx[q * 3 + e]], d = same[p->idx[q * 3 + (e + 1) % 3]];
+                    of += (c == sa && d == sb) || (c == sb && d == sa);
+                }
+            if (of > 1)
+                continue;
+            float lo = 1e9f, hi = -1e9f;
+            for (int i = 0; i < p->vc; i++)
+                if (sheet[same[i]] == sheet[sa])
+                    lo = fminf(lo, p->uv[i * 2]), hi = fmaxf(hi, p->uv[i * 2]);
+            if (hi - lo < 0.5f)
+                continue;
+            fade[a] = fade[b] = 0, ends++;
+        }
+    free(same);
+    if (ends)
+        p->fade = fade;
+    else
+        free(fade);
+#ifndef __vita__
+    if (ends && getenv("GHV_V3LOG"))
+        plat_log("venue3d: a fire of %d triangles has %d open sides", p->tc, ends);
+#endif
+}
+
 // The floor the band's on. The frat house's comes painted at 12 of 255, where every other stage's is at 30 to 155: whatever lamp was on they stood on a black hole, their own reflections in it. One that dark is brought
 // up to what a dark floor has, all of it alike: its boards stay what they are
 static void venue_floor(Venue3D * v, const char * zone)
@@ -14893,6 +14971,46 @@ static void venue_floor(Venue3D * v, const char * zone)
         for (int k = 0; k < p->vc * 3; k++)
             p->light[k] = (uint8_t)fminf(255, p->light[k] * up + 0.5f);
         plat_log("venue3d: %s: the floor they're on was painted at %.0f of 255: %.0f now", zone, was, was * up);
+    }
+}
+
+bool venue3d_bonfire(const Venue3D * v, float at[3], float * wide)
+{
+    for (int i = 0; v && i < v->nparts; i++) {
+        const V3Part * p = &v->parts[i];
+        if (p->fx != 2 || p->hi[1] - p->lo[1] < 8)
+            continue;                   // (a torch, a brazier)
+        at[0] = (p->lo[0] + p->hi[0]) * 0.5f, at[1] = p->lo[1] + 2.2f, at[2] = (p->lo[2] + p->hi[2]) * 0.5f;
+        *wide = fminf(p->hi[0] - p->lo[0], p->hi[2] - p->lo[2]);
+        return true;
+    }
+    return false;
+}
+
+// What a bonfire lights. What's far from the band is painted as night, and a lamp can't light what's black: the walls and the ground beside castle's, eighteen metres high, showed nothing of it. Up to
+// a middling glow there, in its colour, less the further off; what flares and sinks on it is a lamp like the show's own (game.c)
+static void venue_fireside(Venue3D * v)
+{
+    float at[3], wide;
+    if (!venue3d_bonfire(v, at, &wide))
+        return;
+#ifndef __vita__
+    if (getenv("GHV_COLDFIRE"))
+        return;     // tests: as it was
+#endif
+    static const float warm[3] = {150, 90, 38};     // (not grey: then whatever the show had on it came up too, and orange with violet over it is a grey wall)
+    const float in = wide * 0.5f, out = in + 20;
+    for (int i = 0; i < v->nparts; i++) {
+        V3Part * p = &v->parts[i];
+        if (p->glow || p->fx || p->flicker || p->live || p->piece || p->lo[0] > at[0] + out || p->hi[0] < at[0] - out || p->lo[2] > at[2] + out || p->hi[2] < at[2] - out)
+            continue;
+        for (int k = 0; k < p->vc; k++) {
+            const float * q = p->xyz + k * 3, x = q[0] - at[0], y = q[1] - at[1], z = q[2] - at[2], d = sqrtf(x * x + y * y + z * z);
+            const float much = d >= out ? 0 : d <= in ? 1 : (out - d) / (out - in);
+            for (int c = 0; c < 3; c++)
+                if (p->light[k * 3 + c] < warm[c] * much)
+                    p->light[k * 3 + c] = (uint8_t)(warm[c] * much);
+        }
     }
 }
 
@@ -15246,6 +15364,7 @@ Venue3D * venue3d_load(const char * zone)
         }
     }
     venue_floor(v, zone);
+    venue_fireside(v);
     // World Tour's flipbook pieces (fx 1: screens, neon signs, the menu set's Guitar Hero World Tour logo) light
     // themselves: lit by the room's baked light they came out dark and tinted (the logo over the main menu a faded
     // blue-grey: the user)
@@ -15259,6 +15378,9 @@ Venue3D * venue3d_load(const char * zone)
 #ifndef __vita__
     venue_shade(v, zone);
 #endif
+    for (int i = 0; i < v->nparts; i++)
+        if (v->parts[i].fx == 2)
+            flame_ends(&v->parts[i]);
     for (int i = 0; i < v->nparts; i++) {
         V3Part * p = &v->parts[i];
         // (cut at an alpha it's told to have none of: World Tour never draws it, and here it was solid. Once it's been matched with its shading, which is for all of it)
@@ -16880,6 +17002,26 @@ static void soup_in(const Venue3D * v, const V3Part * p, const uint32_t * col, T
 }
 #endif
 
+static enum { FIRES_IN, FIRES_HELD, FIRES_ONLY } fires_now;
+static float fires_k = 1;
+static int fires_left;              // how many were held back of the last picture
+
+void venue3d_hold_fires(bool on)
+{
+    fires_now = on ? FIRES_HELD : FIRES_IN;
+    if (on)
+        fires_left = 0;
+}
+
+void venue3d_fires(Venue3D * v, const Band3DDraw * cam, const float tint[3], float k)
+{
+    if (!v || !fires_left)
+        return;
+    fires_now = FIRES_ONLY, fires_k = k, fires_left = 0;
+    venue3d_draw(v, cam, tint);
+    fires_now = FIRES_IN, fires_k = 1;
+}
+
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
 {
     if (!v)
@@ -17036,6 +17178,8 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
                 } else
                     for (int k = 0; k < p->vc; k++, l += 3)
                         o[k] = q[0][l[0]] | q[1][l[1]] | q[2][l[2]] | al;
+                for (int k = 0; p->fade && k < p->vc; k++)
+                    o[k] = (o[k] & 0xffffffu) | (uint32_t)p->fade[k] << 24;
             }
             p->vb_col_old = true;
         }
@@ -17124,7 +17268,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             seen[at] = seen[at - 1];
         seen[at].i = i, seen[at].key = key;
     }
-    for (int pass = 0; pass < P_N; pass++) {
+    for (int pass = fires_now == FIRES_ONLY ? P_GLOW : 0; pass < P_N; pass++) {
     if (pass == P_SEEN && v->shade && v->shade->tex && !venue_bloom) {
         // the band's shadows, over what's solid and under what's seen through
         const ShadeSet * s = v->shade;
@@ -17157,7 +17301,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
     }
 #ifdef GHV_CORE
     const bool joined = v->njoin && pass != P_SEEN && lo == 0 && hi == 1 << 30 && (!venue_bloom || pass == P_GLOW);
-    for (int k = 0; k < v->njoin && joined; k++) {
+    for (int k = 0; k < v->njoin && joined && fires_now != FIRES_ONLY; k++) {
         V3Join * j = &v->join[k];
         int run[16][2];
         const int runs = j->pass == pass ? join_look(v, j, mv, rig && !venue_bloom, run, 16) : 0;
@@ -17194,6 +17338,11 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
         const int its = p->glow ? P_GLOW : p->alpha ? P_SEEN : own_cut && p->mat->ref == 0 ? P_SOLID : P_CUT;
         if (i < lo || i > hi || its != pass || (occ_joined && venue_occluder(p)))
             continue;
+        const bool flame = p->fx == 2 && p->arows > 1;
+        if (fires_now && !venue_bloom && flame != (fires_now == FIRES_ONLY)) {
+            fires_left += flame && !off_screen(mv, p->lo, p->hi);
+            continue;
+        }
 #ifdef GHV_CORE
         V3Part * const s_ = &v->parts[i];
         if (off_screen(mv, s_->lo, s_->hi) || (venue_bloom && ((s_->live && !s_->glow && !s_->fx) || s_->fx == 4)))
@@ -17288,7 +17437,7 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             gfx_color_write(false);
         if (feed)
             gfx_tex_flip(true);
-        const bool over = p->fx == 2 && p->arows > 1;
+        const bool over = flame;
         if (over != flames_over)        // (fire: each of its sheets over the one behind, not added to it: added, a few were flat yellow)
             gfx_blend((flames_over = over) ? BLEND_ALPHA : BLEND_ADD);
         const uint32_t * cols = p->col;
@@ -17297,6 +17446,13 @@ void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3])
             // (and little of it into the glow: four times over and laid on again, a flame that fills the picture was yellow whatever was in it)
             for (int k = 0; k < p->vc; k++)
                 dim[k] = (p->col[k] >> 3 & 0x1f1f1f) | (p->col[k] & 0xff000000u);
+            cols = dim;
+        } else if (over && fires_k < 0.995f && p->vc <= 1024) {
+            const uint32_t m = (uint32_t)(256 * fires_k);
+            for (int k = 0; k < p->vc; k++) {
+                const uint32_t c = p->col[k];
+                dim[k] = ((c & 0xff00ffu) * m >> 8 & 0xff00ffu) | ((c & 0xff00u) * m >> 8 & 0xff00u) | (c & 0xff000000u);
+            }
             cols = dim;
         }
 #ifdef GHV_CORE

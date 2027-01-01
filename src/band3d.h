@@ -200,6 +200,12 @@ int venue3d_afloat(const Venue3D * v, const float p[3]);
 void venue3d_aboard(const Venue3D * v, int which, const float p[3], float out[3]);
 const float * venue3d_mark(const Venue3D * v, int role);        // where a member stands: 0 drummer, 1 singer, 2 guitarist, 3 bassist
 void venue3d_draw(Venue3D * v, const Band3DDraw * cam, const float tint[3]);    // cam->pos: the stage's origin from the camera's target
+// Its fires after everybody: they leave the depth alone, so whoever's behind one and drawn later stood in front of it. venue3d_draw leaves them out while they're held; venue3d_fires draws those it left, the
+// same lens and light as it had, this much of their brightness (the room's own, in a close shot)
+void venue3d_hold_fires(bool on);
+void venue3d_fires(Venue3D * v, const Band3DDraw * cam, const float tint[3], float k);
+// the place's bonfire, if it has one: the middle of it, a man's height over its foot, and how wide it is. False: none
+bool venue3d_bonfire(const Venue3D * v, float at[3], float * wide);
 bool venue3d_disc(const Venue3D * v);           // from the player's own World Tour disc (graded as World Tour's night)
 bool venue3d_shade_make(Venue3D * v, const ShadeBox * b);        // its floors and steps there, to lay that picture on (once a venue; false: none)
 void venue3d_shade(Venue3D * v, Tex * t, const float k[3]);      // the next venue3d_draw lays t on them, taking this much of the light (NULL: nothing laid)

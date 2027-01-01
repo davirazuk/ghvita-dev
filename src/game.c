@@ -68,6 +68,7 @@ static bool strum_judged;           // this frame's strum (or hammer-on) played 
 #define ROOM_LAMPS 64
 static LsLamp room_lamp[ROOM_LAMPS];
 static int room_lamps_n;
+static int room_fire = -1;              // which of them is the place's bonfire, and none of the show's (venue3d_bonfire; -1: it has none)
 static float room_gain = 1;             // this room's exposure (room_expose)
 static float room_look[64];             // and each of its looks' own on top, 1 the middle one's
 // What colour each of the room's lamps is now, and how much of the room's painted light the show's own dim one on everything lets through (rig_k: that at none
@@ -1693,6 +1694,17 @@ static void pick_venue(const Song * song)
                 ls_load(NULL);          // (none: the game's own lighting)
             if (G.venue3d) {
                 room_lamps_n = ls_world_lights(room_lamp, ROOM_LAMPS);
+                room_fire = -1;
+                {
+                    // (castle's bonfire, eighteen metres of it, lit nothing: the walls and the ground beside it were black)
+                    float at[3], wide;
+                    bool any = room_lamps_n > 0 && room_lamps_n < ROOM_LAMPS && venue3d_bonfire(G.venue3d, at, &wide);
+#ifndef __vita__
+                    any = any && !getenv("GHV_COLDFIRE");       // tests: as it was
+#endif
+                    if (any)
+                        room_fire = room_lamps_n, room_lamp[room_lamps_n++] = (LsLamp){.light = -1, .pos = {at[0], at[1] + 1.5f, at[2]}, .a0 = wide * 0.5f, .a1 = wide * 0.5f + 26, .power = 1.5f};
+                }
                 stage_k_test();
                 venue3d_lamps(G.venue3d, room_lamp, ls_ready() && venue3d_disc(G.venue3d) ? room_lamps_n : 0, rig_k[5]);
                 room_expose();
@@ -6507,11 +6519,16 @@ static void draw_fx3d(void)
                 lo = fminf(lo, G.key_col[i]), hi = fmaxf(hi, G.key_col[i]);
             for (int i = 0; i < 3; i++)             // (a laser's colour is a pure one)
                 col[i] = hi > lo + 0.05f ? 0.06f + 0.94f * (G.key_col[i] - lo) / (hi - lo) : i == 1 ? 1 : 0.15f;
-            if (G.sp_active)
+            // (Star Power's: its blue from the one side, the stage's own colour from the other; violet where that's a blue too)
+            float two[3] = {col[0], col[1], col[2]};
+            if (G.sp_active) {
                 col[0] = 0.35f, col[1] = 0.70f, col[2] = 1;
+                if (two[2] > 0.8f && two[0] < 0.7f)
+                    two[0] = 0.78f, two[1] = 0.30f, two[2] = 1;
+            }
             gfx_flush();
             band3d_begin(false);
-            ambient_lasers(&fx, G.t > 0 ? chart_quarters(G.chart, G.t) : 0, beams, col);
+            ambient_lasers(&fx, G.t > 0 ? chart_quarters(G.chart, G.t) : 0, beams, col, two);
             band3d_end();
             gfx_2d();
         }
@@ -6739,6 +6756,9 @@ static void room_expose(void)
     for (int s = 0; venue3d_lamps_on(G.venue3d) && s < ls_snaps() && n < MANY; s++) {
         float col[ROOM_LAMPS][3], a[3], every[3];
         for (int i = 0; i < room_lamps_n; i++) {
+            col[i][0] = col[i][1] = col[i][2] = 0;
+            if (i == room_fire)
+                continue;               // (no light of the show's)
             ls_snap_light(s, room_lamp[i].light, col[i]);
             for (int c = 0; c < 3; c++)
                 col[i][c] *= rig_k[3];
@@ -6783,6 +6803,13 @@ static const float * plain_k(void)
     return gfx_lens_on() ? one : k;
 }
 
+// how a bonfire flares and sinks, round 1
+static float fire_lick(double at)
+{
+    const float t = (float)fmod(at + 400, 3600);
+    return 1 + 0.10f * sinf(t * 9.1f) + 0.07f * sinf(t * 23.7f + 1) + 0.06f * sinf(t * 3.3f + 2);
+}
+
 static void room_lamp_light(float amb[3], float lit[3])
 {
     if (!venue3d_lamps_on(G.venue3d))
@@ -6791,7 +6818,7 @@ static void room_lamp_light(float amb[3], float lit[3])
     for (int i = 0; i < room_lamps_n; i++) {
         float pos[3], a0, a1;
         int type;
-        if (!ls_light(room_lamp[i].light, pos, col[i], &a0, &a1, &type))
+        if (i == room_fire || !ls_light(room_lamp[i].light, pos, col[i], &a0, &a1, &type))
             col[i][0] = col[i][1] = col[i][2] = 0;
         for (int c = 0; c < 3; c++)
             col[i][c] *= rig_k[3];
@@ -6806,6 +6833,17 @@ static void room_lamp_light(float amb[3], float lit[3])
         amb[c] *= rig_k[4], lit[c] = 1, every[c] *= gain * plain_k()[1];
         for (int i = 0; i < room_lamps_n; i++)
             col[i][c] *= gain * plain_k()[0];
+    }
+    if (room_fire >= 0) {
+        // (the same whatever the show's doing. The stone's lit anew a dozen times a second for it, not for every picture: each time is a third of a millisecond. A Vita's isn't at all)
+        static const float warm[3] = {1.80f, 1.22f, 0.66f};
+#ifdef __vita__
+        const float lick = 1;
+#else
+        const float lick = fire_lick(floor(G.t * 12) / 12);
+#endif
+        for (int c = 0; c < 3; c++)
+            col[room_fire][c] = warm[c] * lick * plain_k()[0];
     }
     venue3d_lamp_light(G.venue3d, (const float (*)[3])col, every);
 }
@@ -7896,6 +7934,26 @@ static bool pasted(void)
 
 // how much of its light the room keeps under what's laid over it this frame (a close shot's is taken down): the band goes with it
 static float room_over = 1;
+// (the venue's fires, after the band and the crowd: see draw_fires)
+static struct {
+    bool on;
+    Band3DDraw cam;
+    float lit[3];
+} fires;
+
+// The venue's fires over everybody who's behind them. They were drawn with the stage, before the band and the crowd: castle's bonfire burns in the middle of its audience, and whoever was the other side of it was in
+// front of it, the flames there only where a log stood behind them, cut along its edge
+static void draw_fires(void)
+{
+    if (!fires.on || !G.venue3d)
+        return;
+    fires.on = false;
+    gfx_flush();
+    band3d_begin(false);
+    venue3d_fires(G.venue3d, &fires.cam, fires.lit, room_over);
+    band3d_end();
+    gfx_2d();
+}
 static double stage_beat = 0.5;          // how long a beat is now (draw_band's)
 static float kit_thump(double beat, double beat_len);
 static struct { bool on; float yaw, pitch; } smoke_front;
@@ -7995,7 +8053,7 @@ static void lens_by(const Band3DDraw * cam)
 
 static void draw_cine_back(double beat, float pulse)
 {
-    room_over = 1, smoke_front.on = false;
+    room_over = 1, smoke_front.on = false, fires.on = false;
     own_aim();
     CineCam c = cine_cam(beat);
     stage_k_test();
@@ -8215,7 +8273,14 @@ static void draw_cine_back(double beat, float pulse)
         band3d_begin(true);
         venue3d_time(G.t);
         venue3d_kick(kit_thump(beat, stage_beat));
+        fires.on = !jumbo_on && !soft;
+#ifndef __vita__
+        fires.on = fires.on && !getenv("GHV_FIRSTFIRES");       // tests: with the stage, as they were
+#endif
+        fires.cam = cam, memcpy(fires.lit, lit, sizeof(fires.lit));
+        venue3d_hold_fires(fires.on);
         { int dc0_ = gfx_draw_calls(); venue3d_draw(G.venue3d, &cam, lit); dc_tally(0, gfx_draw_calls() - dc0_); }
+        venue3d_hold_fires(false);
         cine_beams(&cam);
         {
             // (the lamps themselves, in the lens)
@@ -8757,6 +8822,24 @@ static void draw_crowd3d(double beat)
             look.go = bounce, look.slow = stage_beat > 0.63f && G.t > 2;
             crowd_minds(&look, beat);
             look.venue = G.venue3d;
+            {
+                // (castle's bonfire burns in the middle of them, and whoever stood beside it was as dark as the back row)
+                static const void * seen;
+                static float at[3], wide;
+                static bool any;
+                if (seen != G.venue3d)
+                    seen = G.venue3d, any = venue3d_bonfire(G.venue3d, at, &wide);
+#ifndef __vita__
+                if (getenv("GHV_COLDFIRE"))
+                    any = false;        // tests: no light of it on them, as it was
+#endif
+                if (any) {
+                    const float lick = fire_lick(G.t);
+                    memcpy(look.fire[0], at, sizeof(at));
+                    look.fire[1][0] = 2.5f + wide * 0.5f;
+                    look.fire[2][0] = 3.3f * lick, look.fire[2][1] = 0.80f * lick, look.fire[2][2] = 0.02f * lick;
+                }
+            }
             {
                 const int on = G.focus >= 0 && G.focus < 4 ? G.focus : 1;
                 const float * mk = venue3d_mark(G.venue3d, on);
@@ -9343,6 +9426,7 @@ static void draw_stage(void)
         draw_tesla_front();
         draw_smoke_front();
         FT_TIMED(FT_CROWD, draw_crowd3d(beat));
+        draw_fires();
         near_look(2);
         draw_fx3d();
         if (!cfg.no_vignette)

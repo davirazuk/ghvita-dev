@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (19) — Lasers over their heads, and a bonfire that burns
+- **The lasers don't go through the band** (`ambient_lasers`). They were aimed down from behind the drums into the crowd, eighteen hard blue lines over whoever was playing, and the same figure on every stage at the same time: with each stage's own Star Power behind it (comets, glow sticks, records, a dragon) they all
+  looked alike. Out over the band and the crowd now, as they're hung: one side's in Star Power's blue, the other's in the stage's own colour that moment, violet where that's a blue too, and a stage begins with a figure of its own.
+
+- **Castle's bonfire.** Eighteen metres of fire in the middle of the audience, and whoever was behind it was in front of it: a venue's flames were drawn with its walls, before the band and the crowd, so they showed where a log stood behind them and were cut along its edge. They come last now, over everybody they're in
+  front of (`venue3d_hold_fires`, `venue3d_fires`, `draw_fires`). Two of its five sheets don't close, and the fire ended in a straight line down a tongue of it: out at those sides (`flame_ends`).
+- **And it lights the place.** The people round it, each on the side that's to it (`crowd3d`'s `fire`), and the walls, the fence and the ground, which were painted as night: up to a glow there (`venue_fireside`), and a lamp like the show's own flares and sinks on it, a dozen times a second (`room_fire`). The same
+  draws, and no time that could be measured.
+- Tests: `GHV_FIRSTFIRES=1`, `GHV_OLDFLAMES=1`, `GHV_COLDFIRE=1`: each as it was.
+
 ## 2027-01-01 (18) — A band that doesn't flick
 Every joint of all four, pose by pose, over nineteen minutes of six songs: what moves further in a sixtieth of a second than a body does. The worst was nine centimetres; it's under five now, and a tenth fewer of them.
 - **The drummer starts again without a snap.** His rest and his groove are two loops, with another seat under him in each, and the one cut to the other: the foot on his hi-hat nine centimetres off in one picture, his head three. What eases everybody from one loop to the next was there for him too, and looked at hips,

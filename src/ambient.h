@@ -10,5 +10,5 @@ void ambient_star(const StageFx * f, const Venue3D * v, const char * zone, doubl
 // whether the crowd's turned on the band, once a frame (steps: 60ths of a second): nobody plays ball then
 void ambient_mood(bool turned, float steps);
 // lasers off the truss over the crowd, k of them (0 to 1), in this colour: fans that sweep with the beat and cross (a chorus that's going well, Star Power)
-void ambient_lasers(const StageFx * f, double beat, float k, const float colour[3]);
+void ambient_lasers(const StageFx * f, double beat, float k, const float colour[3], const float other[3]);
 void ambient_free(void);

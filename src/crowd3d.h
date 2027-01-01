@@ -35,6 +35,7 @@ typedef struct {
     // the show's own shafts that come down among them (wtcrowd.c picks them): where from, which way, how wide at the lamp and how much wider with every metre, and the colour
     struct { float at[3], wide[3], way[3], col[3]; } beam[CROWD_BEAMS];        // (wide: at the lamp, and by the metre)
     int beams;
+    float fire[3][3];           // a bonfire among them: where, how far its light goes (fire[1][0]; 0: there's none), its colour now
     float fine;                 // the picture's real lines for each of the 544 it's laid out in
     const struct Venue3D * venue;       // what they're standing in
     float guard[3];             // the chest of whoever the shot is on: nobody's head or hands stand before it

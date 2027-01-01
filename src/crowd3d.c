@@ -1539,7 +1539,7 @@ static bool gl_have(void)
 static const char * const vertex_src = CROWD_HEAD
     "layout(location=0) in vec3 p; layout(location=1) in vec4 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 b; layout(location=4) in uvec4 c;\n"
     "layout(location=5) in vec4 i0; layout(location=6) in vec4 i1; layout(location=7) in vec4 t0; layout(location=8) in vec4 t1; layout(location=9) in vec4 t2; layout(location=10) in vec4 t3;\n"
-    "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave; uniform vec3 beam[24]; uniform float beams;\n"
+    "uniform sampler2D bones; uniform vec3 stage; uniform vec2 wave; uniform vec3 beam[24]; uniform float beams; uniform vec3 fire[3];\n"
     "out vec3 vP; out vec3 vN; out vec3 vUV; out vec3 vB; out vec4 vC; flat out vec4 vT; out float vH; flat out float vK; flat out float vS; out vec3 vR;\n"
     "void main() {\n"
     "  int row = int(i1.y); ivec2 a = ivec2(int(b.x) * 3, row), d = ivec2(int(b.y) * 3, row); float w = float(b.z) / 255.0;\n"
@@ -1563,6 +1563,8 @@ static const char * const vertex_src = CROWD_HEAD
     "    vec3 v = vP - beam[i * 4], way = beam[i * 4 + 2]; float on = dot(v, way);\n"
     "    if (on > 0.0) vB += beam[i * 4 + 3] * (1.0 - smoothstep(0.30, 1.05, length(v - way * on) / (beam[i * 4 + 1].x + beam[i * 4 + 1].y * on))) * max(0.0, 0.30 - 0.70 * dot(up, normalize(v)));\n"
     "  }\n"
+    // (and a bonfire's, on the side of them that's to it)
+    "  if (fire[1].x > 0.0) { vec3 v = fire[0] - vP; float d = length(v); vB += fire[2] * max(0.0, 0.22 + 0.78 * dot(up, v / d)) / (1.0 + d * d / (fire[1].x * fire[1].x)); }\n"
     "  gl_Position = seen * vec4(vP, 1.0);\n"
     "}\n";
 
@@ -1631,7 +1633,7 @@ static struct {
     bool ok, tried;
     unsigned prog, vao, vb, ib, inst[RING], pics, bones[RING];
     int at;                             // (which of the ring's in use: the graphics card may be reading the ones before)
-    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave, u_seen, u_beam, u_beams;
+    int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave, u_seen, u_beam, u_beams, u_fire;
     struct { uint32_t first, n; } lod[BODIES][LODS];
     // the poses, two sets: what's shown, and what's being made
     float pal[2][SLOTS][PBONES * 12], hand[2][SLOTS][2][3];
@@ -1847,6 +1849,7 @@ static bool people_send(const People * P)
     glUseProgram_(C.prog);
     glUniform1i_(glGetUniformLocation_(C.prog, "pics"), 0);
     glUniform1i_(glGetUniformLocation_(C.prog, "bones"), 1);
+    C.u_fire = glGetUniformLocation_(C.prog, "fire");
     C.u_eye = glGetUniformLocation_(C.prog, "eye"), C.u_all = glGetUniformLocation_(C.prog, "all"), C.u_key = glGetUniformLocation_(C.prog, "key");
     C.u_stage = glGetUniformLocation_(C.prog, "stage"), C.u_flash = glGetUniformLocation_(C.prog, "flash"), C.u_air = glGetUniformLocation_(C.prog, "air");
     C.u_half = glGetUniformLocation_(C.prog, "half_"), C.u_wave = glGetUniformLocation_(C.prog, "wave"), C.u_beam = glGetUniformLocation_(C.prog, "beam"), C.u_beams = glGetUniformLocation_(C.prog, "beams");
@@ -2355,6 +2358,7 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     glUniform3fv_(C.u_eye, 1, eye), glUniform3fv_(C.u_all, 1, all), glUniform3fv_(C.u_key, 1, keyl), glUniform3fv_(C.u_stage, 1, look->stage), glUniform3fv_(C.u_flash, 1, flash);
     glUniform3fv_(C.u_air, 1, air), glUniform1f_(C.u_half, look->half);
     glUniform1f_(C.u_beams, (float)look->beams);
+    glUniform3fv_(C.u_fire, 3, look->fire[0]);
     if (look->beams)
         glUniform3fv_(C.u_beam, look->beams * 4, look->beam[0].at);
     {
