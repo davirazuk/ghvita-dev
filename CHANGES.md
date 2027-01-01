@@ -2,6 +2,19 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2026-12-31 (night, 2) — Guitars that shine; a replay that's the run
+- **The guitars and basses mirror the hall** (`guitar_gloss`; not on the Vita): lacquer and chrome with the lights sliding over them as they move, which is what made Guitar Hero 3's look so good. The light here is worked out a corner at a time and multiplied
+  by the picture, one way for a shirt and a guitar. Now everything that's on the guitar's bone is drawn a second time, added on, out of a picture of a dark hall with its lamps (a sphere map), more of it the flatter it's looked along. Their tops are flat in
+  the models and a flat mirror is a veil and not a shine, so the corners face a little further out the further they are from the body's middle. One more draw a guitar. `GHV_GLOSS=0`: as before.
+- **A replay of a run with a strum came out some thousands off it**, more or less: it kept the lanes and judged them over again, and now and then that was another note's strum or a stray press. It says what was struck now (`RF_STRUCK`, `struck_again`), and
+  whether there was a strum at all (`RF_GUITAR`). Nine runs, tidy and wild, replayed to the point. What another device sees of you goes the same way.
+
+## 2026-12-31 (night) — A crowd that's in the room
+- **The crowd was 15 to 19 dB under the music**, measured at the Crowd volume the game comes with: nobody heard it. It's about 7 under when you play well and 6 when you don't (`house_k`, a loudness for each mood), and one mood slides into the next (`house_tick`).
+- **It turns on you, and comes back**: boos as the meter goes into the red and more of them, louder, the nearer it is to empty; a cheer as it goes into the green, applause when you've won them back from the red. A long streak has them louder, and losing one
+  takes the air out of the place for a moment. The mood has a way back that's further than the way there, so a meter on the line doesn't flap.
+- **Note speed: Guitar Hero 3**, after 10: a note's seen as long before its time as there (Easy 2.33 s, Medium 1.5, Hard 1.29, Expert 1.11), whatever the highway's length. For comparison, 10 is 0.92 s and 7 is 1.15 on a normal highway.
+
 ## 2026-12-31 (later) — The wrong note is heard
 - **Wrong notes clank** by Guitar Hero 3's rules (`clank`): the files peak at a quarter of full scale and were played at a quarter to half their volume. And **a note missed on buttons** has the sound too: the clank was a wrong strum's only, so without a strum a
   miss was silent. One at a time, 0.2 s apart. Wrong note sounds off turns it off as before.

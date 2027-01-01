@@ -453,6 +453,18 @@ static struct {
     int saved;                          // times they were brought back
 } G;
 
+// The room, as in Guitar Hero 3: it's heard over the song, it turns on you as the meter goes down and it's with you as it goes
+// up. It was there before and 16 to 20 dB under the music, which is nowhere. Each mood loops at a loudness of its own (the
+// recordings are 6 dB apart), one slides into the next, and the moment it turns has a voice: boos, or a cheer
+static struct {
+    int old;                            // the mood before, dying away (a voice; -1)
+    float old_vol, vol, hush;           // how loud it and the one now are; how much a broken streak took out of them
+    double turn_t, shout_t;             // the last turn that was voiced, and when somebody shouts next
+    float sent, old_sent;
+} house = {.old = -1};
+static void house_reset(void);
+static void house_gasp(int streak);
+
 // Where a song's frames go, for the log a slow device sends: each part's time drawing, summed until the next "frames:" line
 // (every 20 s, with the memory's: no more writes to the card than there were). The rest of a frame is the song's own work and
 // waiting for the GPU
@@ -11947,6 +11959,7 @@ static void free_song(void)
     G.arcade = false;
     G.arc_solo = false;
     G.lanes = LANES;
+    house_reset();
     if (G.crowd_voice >= 0)
         sound_stop(G.crowd_voice);
     G.crowd_voice = -1;
@@ -12194,7 +12207,8 @@ static void reset_play(void)
     if (G.crowd_voice >= 0)
         sound_stop(G.crowd_voice);
     G.crowd_mood = SND_CROWD_NEUTRAL;
-    G.crowd_voice = sound_play(res.snd[G.crowd_mood], cfg.crowd_vol * 0.03f, true);
+    house_reset();
+    G.crowd_voice = sound_play(res.snd[G.crowd_mood], 0, true);
 }
 
 bool game_vocal_part(void)
@@ -12900,7 +12914,10 @@ static bool game_load(Song * song, int part, int diff)
             G.vox_stem = i;             // a singer recorded apart, with no part charted for it
     ear.peak = 0;                       // the singer listens afresh
     ear.heard = -100;
-    G.speed = (4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
+    // (11: Guitar Hero 3's own, which shows a note this long before its time on each difficulty, however long the highway is)
+    static const double gh3_look[4] = {2.33, 1.5, 1.29, 1.11};
+    const double far_end = cfg.hw_length == 0 ? 8.5 : cfg.hw_length == 2 ? 14.5 : 11.0;
+    G.speed = (cfg.speed > 10 ? far_end / gh3_look[G.diff & 3] : 4.0 + cfg.speed * 0.8) * (gmods.speed_k > 0.2f ? gmods.speed_k : 1);   // (the Tour's Hyperspeed)
     G.highway = strcmp(cfg.highway, "own") ? res_highway(cfg.highway) : NULL;     // ("own": the guitarist's, once picked)
     pick_venue(song);
     if (!G.highway)
@@ -13088,7 +13105,7 @@ void game_pause(bool pause)
     audio_song_pause(pause);
     plat_set_perf(!pause);              // paused: the menu clocks, and the screen may dim
     if (G.crowd_voice >= 0)
-        sound_volume(G.crowd_voice, pause ? 0 : cfg.crowd_vol * 0.03f);
+        sound_volume(G.crowd_voice, house.sent = pause ? 0 : house.vol);
 }
 
 // a replay (replay_load'ed) from the top: its part and difficulty, its singing over the song
@@ -14034,17 +14051,103 @@ Result game_result(void)
 
 // --------------------------------------------------------------------------------------------------------- judging
 
+static const float house_k[3] = {0.125f, 0.09f, 0.08f};     // bad, neutral, good (times the Crowd volume)
+
+static int house_mood(void)
+{
+    return G.crowd_mood == SND_CROWD_GOOD ? 2 : G.crowd_mood == SND_CROWD_BAD ? 0 : 1;
+}
+
+static void house_reset(void)
+{
+    if (house.old >= 0)
+        sound_stop(house.old);
+    house.old = -1;
+    house.old_vol = house.vol = house.hush = 0;
+    house.sent = house.old_sent = -1;
+    house.turn_t = -100;
+    house.shout_t = 8;
+}
+
+static void house_shout(int snd, float vol)
+{
+    if (cfg.crowd_vol > 0)
+        sound_play(res.snd[snd + rand() % 3], cfg.crowd_vol * vol, false);
+}
+
 static void set_crowd(void)
 {
-    if (G.second)
+    if (G.second || !slot_mine())
         return;                         // only player 1 owns the room's looping crowd track
-    int mood = G.rock > 0.66f ? SND_CROWD_GOOD : G.rock < 0.33f ? SND_CROWD_BAD : SND_CROWD_NEUTRAL;
-    if (mood == G.crowd_mood)
+    // (a way back that's further than the way there, or a meter on the line turned them every other note)
+    const int was = G.crowd_mood;
+    int mood = G.rock > (was == SND_CROWD_GOOD ? 0.60f : 0.66f) ? SND_CROWD_GOOD : G.rock < (was == SND_CROWD_BAD ? 0.40f : 0.33f) ? SND_CROWD_BAD : SND_CROWD_NEUTRAL;
+    if (mood == was)
         return;
     G.crowd_mood = mood;
-    if (G.crowd_voice >= 0)
-        sound_stop(G.crowd_voice);
-    G.crowd_voice = sound_play(res.snd[mood], cfg.crowd_vol * 0.04f, true);
+    if (house.old >= 0)
+        sound_stop(house.old);
+    house.old = G.crowd_voice;
+    house.old_vol = house.vol;
+    house.old_sent = -1;
+    house.vol = 0;
+    house.sent = -1;
+    G.crowd_voice = sound_play(res.snd[mood], 0, true);
+    if (G.t > 3 && !G.failed && G.t - house.turn_t > 5) {
+        house.turn_t = G.t;
+        if (mood == SND_CROWD_BAD)
+            house_shout(SND_BOO1, 0.20f);
+        else if (mood == SND_CROWD_GOOD)
+            house_shout(SND_CHEER1, 0.16f);
+        else if (was == SND_CROWD_BAD && cfg.crowd_vol > 0)
+            sound_play(res.snd[SND_APPLAUSE], cfg.crowd_vol * 0.09f, false);       // (you've won them back)
+    }
+}
+
+// each frame: the loops slid to where they should be, and somebody in there making themselves heard now and then
+static void house_tick(void)
+{
+    if (G.second || G.crowd_voice < 0)
+        return;
+    const int m = house_mood();
+    house.hush *= powf(0.985f, G.ustep);
+    float want = house_k[m] * cfg.crowd_vol * (1 - 0.75f * house.hush);
+    if (m == 2)
+        want *= 1 + 0.35f * (G.streak < 100 ? G.streak / 100.0f : 1);
+    if (G.sp_active)
+        want *= 1.25f;
+    if (G.failed)
+        want = 0;
+    house.vol += (want - house.vol) * (1 - powf(0.965f, G.ustep));
+    if (fabsf(house.vol - house.sent) > 0.004f)
+        sound_volume(G.crowd_voice, house.sent = house.vol);
+    if (house.old >= 0) {
+        house.old_vol *= powf(0.955f, G.ustep);
+        if (house.old_vol < 0.004f) {
+            sound_stop(house.old);
+            house.old = -1;
+        } else if (fabsf(house.old_vol - house.old_sent) > 0.004f)
+            sound_volume(house.old, house.old_sent = house.old_vol);
+    }
+    if (G.t < house.shout_t || G.failed || G.paused)
+        return;
+    if (m == 0) {
+        // the nearer the end of the meter, the more of them and the louder
+        const float deep = 1 - G.rock / 0.4f;
+        house_shout(SND_BOO1, 0.10f + 0.12f * deep);
+        house.shout_t = G.t + 7 - 3.5 * deep + (rand() % 100) * 0.02;
+    } else if (m == 2) {
+        house_shout(SND_CHEER1, 0.07f);
+        house.shout_t = G.t + (G.streak >= 100 ? 7 : 11) + (rand() % 100) * 0.05;
+    } else
+        house.shout_t = G.t + 4;
+}
+
+// a streak worth hearing about is gone: the air goes out of the place for a moment
+static void house_gasp(int streak)
+{
+    if (!G.second && slot_mine() && streak >= 25)
+        house.hush = streak >= 100 ? 1 : 0.6f;
 }
 
 // Flash's numbers for a difficulty (its levels d c b a are Easy to Expert)
@@ -14311,6 +14414,7 @@ static void set_my_stem(float volume)
 static void break_streak(void)
 {
     board_broke();
+    house_gasp(G.streak);
     G.streak = 0;
     set_my_stem(0);
 }
@@ -14515,7 +14619,7 @@ static void hit_note(int i)
         if (G.streak % 100 == 0)
             G.kick = 0.6f;
         G.cheer = 1;
-        sound_play(res.snd[SND_CHEER1 + rand() % 3], cfg.crowd_vol * 0.05f, false);
+        sound_play(res.snd[SND_CHEER1 + rand() % 3], cfg.crowd_vol * 0.15f, false);
         if (G.streak % 100 == 0)
             party();
     }
@@ -14886,6 +14990,26 @@ static void strum_hit(int i)
     G.off_n++;
 }
 
+// a replay's or another device's strum: the note it struck, by its frets. Judged over again from the lanes alone it was now and then
+// another one's, or a stray press, and a run with a strum came out some thousands off what it had made
+static void struck_again(uint32_t frets)
+{
+    const Part * p = G.part;
+    for (int i = G.first; i < p->note_count; i++) {
+        const double nt = p->notes[i].time / 1e6;
+        if (nt > G.t + WIN_EARLY + 0.001)
+            return;
+        const uint32_t nf = p->notes[i].frets & FRET_OPEN ? 1u << LANE_OPEN : p->notes[i].frets & 0x1f;
+        if (G.state[i] != PENDING || nf != frets || nt < G.t - win_late(i))
+            continue;
+        for (int k = G.first; gh3_rules() && k < i; k++)
+            if (G.state[k] == PENDING && p->notes[k].time < p->notes[i].time)
+                miss_note(k);
+        strum_hit(i);
+        return;
+    }
+}
+
 // note i was played on its fret alone. Guitar Hero 3 lets a strum on that same shape off till the note's window closes or
 // the next note comes into reach
 static void fret_played(int i)
@@ -15105,6 +15229,7 @@ static void overstrum(void)
 #endif
     clank(0.5f);
     G.overhits++;
+    house_gasp(G.streak);
     G.streak = 0;
     if (gh3_rules()) {
         // Guitar Hero 3: it costs what a miss does, a long note still ringing stops, and your part goes quiet till the next hit
@@ -15268,7 +15393,7 @@ static void activate_sp(void)
     if (cfg.haptics && game_touch_pads)
         plat_haptic(1.0f, 45);              // a heavy click: it's on
     sound_play(res.snd[SND_SP_DEPLOY], 0.9f, false);
-    sound_play(res.snd[SND_SP_CROWD], cfg.crowd_vol * 0.06f, false);
+    sound_play(res.snd[SND_SP_CROWD], cfg.crowd_vol * 0.22f, false);
 #ifndef __vita__
     plat_log("sp: on at %.2f", G.t);
 #endif
@@ -16287,7 +16412,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     // failed: the song winds down like a tape, the board goes red, then the results
     if (G.failed) {
         if (G.fail_frames == 0) {
-            sound_play(res.snd[SND_BOO1 + rand() % 3], cfg.crowd_vol * 0.1f, false);
+            sound_play(res.snd[SND_BOO1 + rand() % 3], cfg.crowd_vol * 0.25f, false);
             audio_song_fade(0, FAIL_FRAMES / 60.0f);
         }
         if (++G.fail_frames >= FAIL_FRAMES)
@@ -16432,8 +16557,12 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     if (rf) {
         held = rf->held;
         lanes_pressed = rf->pressed;
+        // (what was played with is the frame's to say: a guitar plugged in now isn't the one the run was played on)
+        strum_now = (rf->flags & RF_GUITAR) || (G.replaying && replay_info() && replay_info()->build < 1320 && strum_now);
         if (rf->flags & RF_STRAY)
             overstrum();
+        if (rf->flags & RF_STRUCK)
+            struck_again(rf->pressed);
     }
     uint32_t let_go = G.held & ~held;
     G.held = held;
@@ -16541,14 +16670,14 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         // the replay's frame: everything the judging below goes on
         if (practice.on || battle.on || G.autoplay || (duo.on && !net.on))
             replay_rec_void();          // (two on one device: no replay of one of them)
-        RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0) | (G.strayed ? RF_STRAY : 0)), 0,
+        RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0) | (G.strayed ? RF_STRAY : 0) | (strum_judged ? RF_STRUCK : 0) | (strum_now ? RF_GUITAR : 0)), 0,
                      bar, dw, heard, loud};
         replay_rec_frame(&fr);
         if (versus.on && versus.mode != 1 && !G.second && net.out_n < 256) {
             // played together: this frame to the other device, for this one's highway there. Every one something changes in, and 60 a second of the rest (at
             // 240 frames a second all of them went, four times the messages, and the "last 0.2 s" each carries for a lost one was the last 0.05)
             RFrame o = fr;
-            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0) | (G.strayed ? RF_STRAY : 0));
+            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0) | (fr.flags & (RF_STRAY | RF_STRUCK | RF_GUITAR)));
             o.pitch = -1;
             o.level = G.sp;
             const RFrame * was = &net.sent;
@@ -16597,6 +16726,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         }
     }
     crowd_clap();
+    house_tick();
     GF.last_t = G.t;
     const float us = G.ustep = real_step(&G.ustep_t);
     G.miss_flash *= powf(0.9f, us);

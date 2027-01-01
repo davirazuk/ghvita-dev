@@ -10134,7 +10134,7 @@ static int opt_tab_items(int * out)
 static void option_text(int i, char * name, char * value, size_t n)
 {
     switch (i) {
-    case O_SPEED: strcpy(name, "Note speed"); snprintf(value, n, "%d", cfg.speed); break;
+    case O_SPEED: strcpy(name, "Note speed"); if (cfg.speed > 10) strcpy(value, "Guitar Hero 3"); else snprintf(value, n, "%d", cfg.speed); break;
     case O_HIGHWAY: {
         strcpy(name, "Highway");
         if (!strcmp(cfg.highway, "own")) {
@@ -10487,7 +10487,7 @@ static int clampi(int v, int lo, int hi)
 static void change_option(int i, int d)
 {
     switch (i) {
-    case O_SPEED: cfg.speed = clampi(cfg.speed + d, 1, 10); break;
+    case O_SPEED: cfg.speed = clampi(cfg.speed + d, 1, 11); break;         // (11: Guitar Hero 3's, by difficulty)
     case O_HIGHWAY: {
         int cur = 0;
         for (int k = 0; k < res.highway_count; k++)
@@ -10955,7 +10955,7 @@ static void options_screen(void)
         font_draw_fit(res.ui, name, rx + (up ? 30 : 16), ty + 1, up ? 26 : 23, up ? rw * 0.5f - 34 : 330, c, ALIGN_LEFT);
         // the volumes and percentages show as a bar as well
         int bar = i == O_MUSIC ? cfg.music_vol : i == O_SFX ? cfg.sfx_vol : i == O_CROWD ? cfg.crowd_vol
-                  : i == O_HWALPHA ? cfg.highway_alpha : i == O_VLIGHT ? cfg.venue_light : i == O_SPEED ? cfg.speed : -1;
+                  : i == O_HWALPHA ? cfg.highway_alpha : i == O_VLIGHT ? cfg.venue_light : i == O_SPEED && cfg.speed <= 10 ? cfg.speed : -1;
         if (bar >= 0) {
             float bx = up ? rx + rw * 0.56f : rx + 360, bw = up ? rw * 0.26f : strip ? 110 : 170;
             gfx_rect(bx, ty + 13, bw, 8, RGBA(0, 0, 0, 180));

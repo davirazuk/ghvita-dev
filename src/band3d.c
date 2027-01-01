@@ -102,6 +102,10 @@ typedef struct {
     // the same groups up to gfx_many() at a time: which one each corner's of, their lists end to end, and the stretches of it to be drawn (0 what's solid, 1 what's cut out, 2 the soft edges)
     struct { unsigned vb_which, vb_idx; int n; struct { uint8_t pass, from, ntex; int at, n; } run[24]; } many;
 #endif
+#ifndef __vita__
+    // the guitar by itself, for what it mirrors (guitar_gloss): where its corners are in the whole mesh, which way each faces, its triangles
+    struct { bool tried; int nv, nt; uint16_t * at, * idx; float * nor, * xyz, * uv; uint32_t * col; } gloss;
+#endif
     unsigned vb_all;            // every triangle of theirs in one list (band3d_shade), all of them
     uint16_t * all;
     int nall;
@@ -1800,6 +1804,10 @@ static void free_groups(B3Mesh * mesh)
     memset(&mesh->many, 0, sizeof(mesh->many));
 #endif
     free(mesh->all);
+#ifndef __vita__
+    free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col);
+    memset(&mesh->gloss, 0, sizeof(mesh->gloss));
+#endif
     mesh->vb_all = 0, mesh->all = NULL, mesh->nall = 0;
     mesh->grp = NULL, mesh->pgrp = NULL, mesh->uv_all = NULL;
     mesh->ngrp = 0, mesh->vb_uv_all = 0;
@@ -11883,6 +11891,202 @@ void band3d_take(Band3D * m)
 #endif
 }
 
+#ifndef __vita__
+// What a guitar mirrors. Guitar Hero 3's shine: lacquer and chrome with the hall's lamps sliding over them as it moves. Here the
+// light was worked out a corner at a time and multiplied by the picture, one way for a shirt and a guitar, and nothing can look
+// like glass that way. So its triangles go a second time, added on: a picture of a dark hall with its lamps, each corner
+// taking the place in it that the eye would see off it (a sphere map), more of it the flatter it's looked along (Fresnel)
+#define GLOSS_N 128
+static Tex * gloss_hall(void)
+{
+    static Tex * t;
+    static bool tried;
+    if (tried)
+        return t;
+    tried = true;
+    uint8_t * px = malloc(GLOSS_N * GLOSS_N * 4);
+    if (!px)
+        return NULL;
+    // (the lamps: which way each hangs, how wide, how bright: a rig in front and over the stage, one to each side)
+    static const struct { float x, y, z, w, k; } lamp[] = {
+        {-0.70f, 0.42f, 0.58f, 0.006f, 1.0f}, {-0.36f, 0.50f, 0.78f, 0.005f, 1.0f}, {0.34f, 0.50f, 0.78f, 0.005f, 1.0f}, {0.70f, 0.42f, 0.58f, 0.006f, 1.0f},
+        {-0.97f, 0.05f, 0.22f, 0.020f, 0.8f}, {0.97f, 0.05f, 0.22f, 0.020f, 0.8f}, {0.10f, 0.94f, -0.33f, 0.050f, 0.6f},
+    };
+    for (int y = 0; y < GLOSS_N; y++)
+        for (int x = 0; x < GLOSS_N; x++) {
+            // the way a mirror ball's point at x, y sends the eye (x right, y up, z to the camera)
+            float nx = (x + 0.5f) / GLOSS_N * 2 - 1, ny = 1 - (y + 0.5f) / GLOSS_N * 2, r2 = nx * nx + ny * ny;
+            if (r2 > 0.998f) {
+                const float l = sqrtf(0.998f / r2);
+                nx *= l, ny *= l, r2 = 0.998f;
+            }
+            const float nz = sqrtf(1 - r2), rx = 2 * nz * nx, ry = 2 * nz * ny, rz = 2 * nz * nz - 1;
+            // two long lights over the front of the stage, leaning, with edges to them: what slides across a lacquered top. The rest is
+            // dark, or it's a veil over the paint and not a shine
+            const float lean = ry + 0.28f * rx;
+            #define BAND(AT, HALF, SOFT) (1 - fminf(1, fmaxf(0, (fabsf(lean - (AT)) - (HALF)) / (SOFT))))
+            const float one = BAND(0.34f, 0.15f, 0.07f), two = BAND(0.68f, 0.05f, 0.05f), foot = BAND(-0.30f, 0.10f, 0.09f), low = BAND(-0.60f, 0.03f, 0.05f);
+            #undef BAND
+            float v = 0.02f + 0.80f * one * one + 0.55f * two * two + 0.50f * foot * foot + 0.30f * low * low;     // (the last two the footlights')
+            float warm = 0;
+            for (size_t i = 0; i < sizeof(lamp) / sizeof(lamp[0]); i++) {
+                const float l = sqrtf(lamp[i].x * lamp[i].x + lamp[i].y * lamp[i].y + lamp[i].z * lamp[i].z);
+                const float off = 1 - (rx * lamp[i].x + ry * lamp[i].y + rz * lamp[i].z) / l;
+                const float g = lamp[i].k * (expf(-off / lamp[i].w) + 0.25f * expf(-off / (lamp[i].w * 6)));
+                v += g, warm += g;
+            }
+            v = v > 1 ? 1 : v;
+            uint8_t * o = px + (y * GLOSS_N + x) * 4;
+            o[0] = (uint8_t)(255 * v), o[1] = (uint8_t)(255 * v * (0.97f - 0.03f * (warm > 1 ? 1 : warm))), o[2] = (uint8_t)(255 * v * 0.94f), o[3] = 255;
+        }
+    t = tex_rgba(px, GLOSS_N, GLOSS_N, 0);
+    free(px);
+    return t;
+}
+
+static void gloss_make(Band3D * m, B3Mesh * mesh)
+{
+    mesh->gloss.tried = true;
+    // (a top's made flat here, all of it facing one way, and mirrors one spot of the hall: a shade and no shine. A guitar's is carved,
+    // or its lacquer is, a little: each corner faces as much further out as it's away from the body's middle)
+    if (!m->gtr_ok)
+        gtr_geom(m);
+    float mid[3] = {0, 0, 0};
+    const bool carved = m->gtr_ok > 0;
+    for (int c = 0; c < 3 && carved; c++)
+        mid[c] = m->gtr_c[c] + m->gtr_u[c] * (m->gtr_t0 + 0.24f * (m->gtr_t1 - m->gtr_t0));
+    int nv = 0, nt = 0, total = 0;
+    for (int i = 0; i < mesh->nparts; i++)
+        total += mesh->parts[i].vc;
+    int32_t * to = total > 0 && total <= 65535 ? malloc((size_t)total * sizeof(int32_t)) : NULL;
+    if (!to)
+        return;
+    memset(to, -1, (size_t)total * sizeof(int32_t));
+    for (int pass = 0; pass < 2; pass++) {
+        int at = 0;
+        nt = 0;
+        for (int i = 0; i < mesh->nparts; i++) {
+            const B3Part * p = &mesh->parts[i];
+            for (int k = 0; k < p->tc; k++) {
+                bool all = true;
+                for (int c = 0; c < 3; c++) {
+                    const B3Vert * v = &p->v[p->idx[k * 3 + c]];
+                    all &= v->j[0] == GUITAR_BODY && v->w[0] > 250 && p->idx[k * 3 + c] < p->vc - p->added;
+                }
+                if (!all)
+                    continue;
+                for (int c = 0; c < 3; c++) {
+                    const int w = at + p->idx[k * 3 + c];
+                    if (to[w] < 0)
+                        to[w] = nv++;
+                    if (pass) {
+                        const B3Vert * v = &p->v[p->idx[k * 3 + c]];
+                        mesh->gloss.at[to[w]] = (uint16_t)w;
+                        float off[3], along = 0, far_ = 0;
+                        for (int q = 0; q < 3; q++)
+                            off[q] = carved ? v->p[q] - mid[q] : 0, along += off[q] * v->n[q];
+                        for (int q = 0; q < 3; q++)
+                            off[q] -= along * v->n[q], far_ += off[q] * off[q];
+                        far_ = sqrtf(far_);
+                        const float bend = 1.2f * (far_ > 0.30f ? 0.30f / far_ : 1);
+                        for (int q = 0; q < 3; q++)
+                            mesh->gloss.nor[to[w] * 3 + q] = v->n[q] + bend * off[q];
+                        mesh->gloss.idx[nt * 3 + c] = (uint16_t)to[w];
+                    }
+                }
+                nt++;
+            }
+            at += p->vc;
+        }
+        if (!pass) {
+            if (!nt)
+                break;
+            mesh->gloss.at = malloc((size_t)nv * 2), mesh->gloss.idx = malloc((size_t)nt * 6), mesh->gloss.nor = malloc((size_t)nv * 12);
+            mesh->gloss.xyz = malloc((size_t)nv * 12), mesh->gloss.uv = malloc((size_t)nv * 8), mesh->gloss.col = malloc((size_t)nv * 4);
+            if (!mesh->gloss.at || !mesh->gloss.idx || !mesh->gloss.nor || !mesh->gloss.xyz || !mesh->gloss.uv || !mesh->gloss.col) {
+                nt = 0;
+                break;
+            }
+        }
+    }
+    mesh->gloss.nv = nv, mesh->gloss.nt = nt;
+    free(to);
+}
+
+static void guitar_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const float mv[16])
+{
+    static float much = -1;
+    if (much < 0)
+        much = getenv("GHV_GLOSS") ? (float)atof(getenv("GHV_GLOSS")) : 1;      // tests: this much of it (0: as before)
+    if (much <= 0 || (d->tint >> 24) != 255 || m->nbones != 128 || !m->kept_ok[m->front])
+        return;
+    if (!mesh->gloss.tried)
+        gloss_make(m, mesh);
+    Tex * hall = mesh->gloss.nt ? gloss_hall() : NULL;
+    if (!hall)
+        return;
+    // the camera out of the matrix: which way it looks, its right and its up, and where it is (x = y = w = 0 there)
+    float f[3] = {mv[3], mv[7], mv[11]}, r[3], u[3], eye[3];
+    const float fl = sqrtf(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    if (fl < 1e-6f)
+        return;
+    const float R[3][4] = {{mv[0], mv[4], mv[8], mv[12]}, {mv[1], mv[5], mv[9], mv[13]}, {mv[3], mv[7], mv[11], mv[15]}};
+    const float det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) + R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
+    if (fabsf(det) < 1e-9f)
+        return;
+    for (int c = 0; c < 3; c++) {
+        float A[3][3];
+        for (int i = 0; i < 3; i++)
+            for (int k = 0; k < 3; k++)
+                A[i][k] = k == c ? -R[i][3] : R[i][k];
+        eye[c] = (A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0])) / det;
+    }
+    float rl = 0, ul = 0, a = 0, b = 0;
+    for (int c = 0; c < 3; c++)
+        f[c] /= fl, a += R[0][c] * f[c], b += R[1][c] * f[c];
+    for (int c = 0; c < 3; c++)
+        r[c] = R[0][c] - a * f[c], u[c] = -(R[1][c] - b * f[c]), rl += r[c] * r[c], ul += u[c] * u[c];     // (the screen's y goes down)
+    rl = 1 / sqrtf(rl), ul = 1 / sqrtf(ul);
+    for (int c = 0; c < 3; c++)
+        r[c] *= rl, u[c] *= ul;
+    const float * P = m->kept[m->front][0], fx = band_flip() ? -1 : 1, * pose = m->pose[m->front];
+    const uint32_t * lit = m->col[m->front];
+    for (int i = 0; i < mesh->gloss.nv; i++) {
+        const float * p = pose + mesh->gloss.at[i] * 3, * bn = &mesh->gloss.nor[i * 3];
+        float n[3], v[3];
+        for (int c = 0; c < 3; c++)
+            n[c] = P[c * 4] * bn[0] + P[c * 4 + 1] * bn[1] + P[c * 4 + 2] * bn[2], v[c] = p[c] - eye[c];
+        n[0] *= fx, n[2] = -n[2];
+        const float nl = 1 / sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] + 1e-12f), vl = 1 / sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + 1e-12f);
+        float vn = 0;
+        for (int c = 0; c < 3; c++)
+            n[c] *= nl, v[c] *= vl, vn += v[c] * n[c];
+        float x = 0, y = 0, z = 0;
+        for (int c = 0; c < 3; c++) {
+            const float q = v[c] - 2 * vn * n[c];
+            x += q * r[c], y += q * u[c], z -= q * f[c];
+        }
+        const float k = 0.5f / sqrtf(x * x + y * y + (z + 1) * (z + 1) + 1e-6f);
+        mesh->gloss.uv[i * 2] = 0.5f + x * k, mesh->gloss.uv[i * 2 + 1] = 0.5f - y * k;
+        memcpy(&mesh->gloss.xyz[i * 3], p, 12);
+        // as bright as the light on it there, in its colour half and half with white; more along the edges
+        const uint32_t c = lit[mesh->gloss.at[i]];
+        const float cr = (c & 255) / 255.0f, cg = (c >> 8 & 255) / 255.0f, cb = (c >> 16 & 255) / 255.0f, top = fmaxf(cr, fmaxf(cg, cb)), e = 1 - (vn < 0 ? -vn : vn);
+        const float s = much * (0.50f + 0.50f * e * e * e) * (0.35f + 0.65f * top) * 1.05f;
+        #define GL8(C) ((uint32_t)(255 * fminf(1, s * (top + (C)))))
+        mesh->gloss.col[i] = GL8(cr) | GL8(cg) << 8 | GL8(cb) << 16 | 255u << 24;
+        #undef GL8
+    }
+    gfx_mesh_state(false, 0);
+    gfx_mesh_bias(true);
+    gfx_blend(BLEND_ADD);
+    gfx_mesh_xf(mv, hall, mesh->gloss.xyz, mesh->gloss.uv, 8, mesh->gloss.col, mesh->gloss.idx, mesh->gloss.nt * 3);
+    gfx_blend(BLEND_ALPHA);
+    gfx_mesh_bias(false);
+    gfx_mesh_state(true, 0.45f);
+}
+#endif
+
 void band3d_draw(Band3D * m, const Band3DDraw * d)
 {
     if (!m || (dry_run && !d->fresh))
@@ -12161,6 +12365,9 @@ void band3d_draw(Band3D * m, const Band3DDraw * d)
         gfx_mesh_vbo_at(mv, p->tex, sx, m->pose[m->front] + at * 3, p->vb_uv, p->uv, 0, 8, sc, m->col[m->front] + at, at, p->vb_idx, p->idx, p->tc * 3);
         at += (size_t)p->vc;
     }
+#ifndef __vita__
+    guitar_gloss(m, d, mesh, mv);
+#endif
     if (!d->far && (!no_soft || (d->tint >> 24) != 255)) {
         // close up, the cut-out's edges again, soft: what the alpha test threw away of hair and lashes is blended in
         // over what's already there, so a strand's edge fades instead of stepping (it writes no depth: nothing behind it

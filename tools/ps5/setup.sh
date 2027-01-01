@@ -22,7 +22,7 @@ if [ "${1:-}" = packer ]; then
     #  runner can't (RTM_NEWADDR denied): GHV_BWRAP_NET=1 keeps the host's. The sources in it are pinned)
     unshares=(--unshare-user --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try)
     [ -n "${GHV_BWRAP_NET:-}" ] || unshares+=(--unshare-net)
-    bwrap "${unshares[@]}" --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64 --proc /proc --dev /dev --tmpfs /tmp --bind "$K/host" /out --ro-bind "$K/packer" /src --chdir /out \
+    bwrap "${unshares[@]}" --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc --dev /dev --tmpfs /tmp --bind "$K/host" /out --ro-bind "$K/packer" /src --chdir /out \
         --clearenv --setenv PATH /usr/bin bash -euc '
         for f in native_app_builder self_container elf_object sce_module_writer libc_builder; do clang++ -std=c++20 -O2 -w -c /src/tooling/native/$f.cpp -o /tmp/$f.o; done
         clang++ /tmp/native_app_builder.o /tmp/self_container.o /tmp/elf_object.o /tmp/sce_module_writer.o -lz -o ps5-native-tool; clang++ /tmp/libc_builder.o -o libc-builder

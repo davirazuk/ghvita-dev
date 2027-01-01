@@ -1250,7 +1250,7 @@ void config_load(void)
             if (sscanf(k, "key_%d", &a) == 1 && a >= 0 && a < KM_COUNT)
                 cfg.key_sc[a] = n >= 0 && n < 1024 ? n : 0;
         } else if (strcmp(k, "speed") == 0)
-            cfg.speed = n < 1 ? 1 : n > 10 ? 10 : n;
+            cfg.speed = n < 1 ? 1 : n > 11 ? 11 : n;
         else if (strcmp(k, "board_look") == 0)
             look = n;
         else if (strcmp(k, "notes_look") == 0)
