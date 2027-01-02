@@ -1762,6 +1762,7 @@ As recorded|Como gravada|Tal cual|Tel quel|Wie aufgenommen|Così com'è
 Light tune|Afinação leve|Afinación suave|Autotune léger|Leichtes Tuning|Autotune leggero
 # vocals.c
 No microphone|Sem microfone|Sin micrófono|Pas de micro|Kein Mikrofon|Nessun microfono
+The microphone is muted: the button under PS turns it on|O microfone está mudo: o botão embaixo do PS liga|El micrófono está silenciado: el botón debajo de PS lo activa|Le micro est coupé : appuie sur le bouton sous PS|Das Mikrofon ist stumm: die Taste unter PS schaltet es ein|Il microfono è muto: il tasto sotto PS lo riattiva
 # songconv.c
 Keyboard|Teclado|Teclado|Clavier|Keyboard|Tastiera
 not a .sng package|não é um pacote .sng|no es un paquete .sng|ce n'est pas un pack .sng|kein .sng-Paket|non è un pacchetto .sng

@@ -1035,6 +1035,8 @@ static void lane_draw(double t)
     }
     if (!V.mic_ok)
         font_draw_shadow(res.ui, "No microphone", lane.x1 - 12, lane.y + 6, 16, RGBA(255, 130, 100, 255), ALIGN_RIGHT);
+    else if (!V.autoplay && plat_mic_muted())
+        font_draw_shadow(res.ui, "The microphone is muted: the button under PS turns it on", lane.x1 - 12, lane.y + 6, 16, RGBA(255, 130, 100, 255), ALIGN_RIGHT);
 }
 
 // the sung notes, for Arcade to weave the melody into its chart: note i's start and length (ms), its pitch (MIDI, 0

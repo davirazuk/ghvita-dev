@@ -103,7 +103,8 @@ static int own_n;                       // how many of this run's presses have b
 static float z_far = 11.0f;
 #define Z_FAR z_far                     // the highway's far end (the strikeline is at 0): Options > Highway length
 #define Z_NEAR -3.4f
-#define HALF_W 2.62f            // half the highway's width (lanes are 1 wide)
+#define HALF_W 2.50f            // half the highway's width (lanes are 1 wide): the outer buttons reach its edges, as Guitar Hero 3's do (2.62: World Tour's)
+#define HUD_W (HALF_W + 0.065f)     // where what hangs on it begins: past its edge line and the outer buttons
 #define MAX_SUS 8
 #define MAX_ZONES 64
 #define MAX_ROLLS 512
@@ -1482,8 +1483,8 @@ static const char * venue_choose(const Song * song, const char ** gig)
     const char * zone = NULL, * gig_title = NULL;
     // With World Tour's own venues imported, a song's venue is one of them (in 3D): the other games' stages are only
     // pictures, and World Tour never played on them
-    const char * wtz[64], * any3d[64];
-    int nwt = 0, nany = 0;
+    const char * wtz[64], * any3d[64], * full[64];
+    int nwt = 0, nany = 0, nfull = 0;
     for (int i = 0; i < res.venue_count && nany < 64 && disc_venue_dir(); i++) {   // (pictures too: made from them)
         char have[600];
         snprintf(have, sizeof(have), "%s%s.v3d", disc_venue_dir(), res.venue_zones[i]);
@@ -1495,6 +1496,10 @@ static const char * venue_choose(const Song * song, const char ** gig)
             snprintf(have, sizeof(have), "%s%s.cam", disc_venue_dir(), res.venue_zones[i]);
             if (bakefs_size(have) > 0 || !strcmp(res.venue_zones[i], "tool"))
                 wtz[nwt++] = res.venue_zones[i];
+            // (with an audience in it)
+            snprintf(have, sizeof(have), "%s%s.crp", disc_venue_dir(), res.venue_zones[i]);
+            if (bakefs_size(have) > 0)
+                full[nfull++] = res.venue_zones[i];
         }
     }
     if (!nwt)
@@ -1504,8 +1509,27 @@ static const char * venue_choose(const Song * song, const char ** gig)
         zone = forced_venue;
     else if (strcmp(cfg.venue, "song") == 0) {
         zone = nwt ? wtz[h % nwt] : res.venue_zones[h % res.venue_count];
-    } else if (strcmp(cfg.venue, "random") == 0)
-        zone = nwt ? wtz[rand() % nwt] : res.venue_zones[rand() % res.venue_count];
+        // (a room with nobody in it, World Tour's studio and Tool's: for whoever asks for it by its name. Two songs of five landed in the studio, and everything new was in the rooms that have an audience)
+        bool empty = nfull > 0;
+        for (int i = 0; i < nfull && empty; i++)
+            empty = strcmp(full[i], zone) != 0;
+        if (empty && nwt)
+            zone = full[h % nfull];
+    } else if (strcmp(cfg.venue, "random") == 0) {
+        // (and none of the last few again)
+        static char last[5][32];
+        static int at;
+        zone = nfull ? full[rand() % nfull] : nwt ? wtz[rand() % nwt] : res.venue_zones[rand() % res.venue_count];
+        for (int tries = 0; tries < 40 && nfull > 8; tries++) {
+            bool again = false;
+            for (int i = 0; i < 5; i++)
+                again |= !strcmp(last[i], zone);
+            if (!again)
+                break;
+            zone = full[rand() % nfull];
+        }
+        snprintf(last[at++ % 5], sizeof(last[0]), "%s", zone);
+    }
     else
         zone = cfg.venue;
     if (nwt && !forced_venue) {
@@ -17783,8 +17807,28 @@ static uint32_t board_col(float z, float lift)
 // "on top of the lamps and the lamps under" - the user). Moved a little inwards ("moved like half an inch to the left")
 static double bar_seen = -1e9;          // when Stage Tour's bar was last drawn along the board's edges, and how far up it goes (st_bar)
 static float bar_top;
+static uint32_t tint_mix(uint32_t a, uint32_t b, float k);
+static float string_off(int lane, float z, float end, uint32_t holding, float * lit);
+#include "road.inc"
+
+static bool old_road(void)
+{
+#ifndef __vita__
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_OLDROAD") != NULL;     // tests: World Tour's lines, strings and rails, as before
+    return on;
+#else
+    return false;
+#endif
+}
+
 static void draw_rails(void)
 {
+    if (!old_road()) {
+        road_edges(plat_now_us() / 1e6 - bar_seen < 0.2 && !G.vocal ? bar_top : Z_NEAR);
+        return;
+    }
     const Sprite * rail = atlas_get(res.game, "rail");
     uint32_t rc = RGBA(225, 225, 235, 255);
     if (G.sp_active)
@@ -17968,7 +18012,7 @@ static void draw_highway(void)
     const Sprite hw = sprite_whole(G.highway);
     float t = (float)draw_now();     // on Flash's 24 fps clock when Note motion asks for it
     // the board, scrolling; 10.6 units per repeat keeps the picture's shape on a 5.24-wide board
-    float rep = 10.6f, off = t * (float)G.speed / rep;
+    float rep = 10.6f * HALF_W / 2.62f, off = t * (float)G.speed / rep;
     // the art sits back so the notes read: brighter near the strikeline, deeper in the distance, a soft lift on each beat
     double beat = G.t > 0 ? chart_quarters(G.chart, G.t) : 0;
     float lift = 22 * expf(-(float)(beat - floor(beat)) * 5);
@@ -17998,7 +18042,9 @@ static void draw_highway(void)
         else
             hi = mid;
     }
-    for (int i = lo; i < c->beat_count; i++) {
+    if (!old_road())
+        road_bars(t);
+    for (int i = lo; i < c->beat_count && old_road(); i++) {
         float z = time_z(c->beats[i].time / 1e6);
         if (z > Z_FAR)
             break;
@@ -18016,7 +18062,9 @@ static void draw_highway(void)
     // the strings: coiled wire hooked on the back of each cup, fading off up the neck; a struck one rings in its colour
     const Sprite * wire = atlas_get(res.game, "string");
     const uint32_t holding = fx_holding();
-    for (int l = 0; l < G.lanes; l++) {
+    if (!old_road())
+        road_strings();
+    for (int l = 0; l < G.lanes && old_road(); l++) {
         float x = lane_x(l);
         // thin wound steel as in the footage, the coil tight, gone by the far end of the neck. Struck, it shakes on its line and dies away, bright in its own colour
         const float seg = 0.24f, start = 0.18f, end = 8.4f;
@@ -20317,7 +20365,7 @@ static void st_rail(float side, float ztop, float zmeter, float level, bool rock
     // outer edge, a dark seam against the board - and set into it, about half its width, the meter's well with a thin
     // light rim; the meter starts just past the keys; beside the key a small slot of its own (the crowd's paw in the left
     // one, the flame in the right once Stage Power's ready)
-    float e = side * HALF_W, o = side * (HALF_W + ST_RAIL_W);
+    float e = side * HUD_W, o = side * (HUD_W + ST_RAIL_W);
     float lo = side < 0 ? o : e, hi = side < 0 ? e : o;
     // (from the board's near end, off the screen's foot as the board's own edges go - stopped under the keys it ended in
     // a stub hanging in the air - to the far end, fading over its last quarter as the board does)
@@ -21047,10 +21095,10 @@ static void st_dial_face(float cx, float cy, float r, int m)
 static void draw_hud_st(void)
 {
     float lx, ly, lx2, ly2, rx, ry, rx2, ry2;
-    project(-HALF_W, 0, 0.0f, &lx, &ly);
-    project(-HALF_W, 0, Z_FAR, &lx2, &ly2);
-    project(HALF_W, 0, 0.0f, &rx, &ry);
-    project(HALF_W, 0, Z_FAR, &rx2, &ry2);
+    project(-HUD_W, 0, 0.0f, &lx, &ly);
+    project(-HUD_W, 0, Z_FAR, &lx2, &ly2);
+    project(HUD_W, 0, 0.0f, &rx, &ry);
+    project(HUD_W, 0, Z_FAR, &rx2, &ry2);
     hud_local(&lx, &ly), hud_local(&lx2, &ly2), hud_local(&rx, &ry), hud_local(&rx2, &ry2);
     bool flipped = lx > rx;
     if (flipped) {
@@ -21067,7 +21115,7 @@ static void draw_hud_st(void)
         float lo = 0, hi = Z_FAR;
         for (int it = 0; it < 24; it++) {
             float mid = (lo + hi) / 2, sx_, sy_;
-            project(-HALF_W, 0, mid, &sx_, &sy_);
+            project(-HUD_W, 0, mid, &sx_, &sy_);
             hud_local(&sx_, &sy_);
             if (sy_ > 0)
                 lo = mid;
@@ -21086,7 +21134,7 @@ static void draw_hud_st(void)
     // plate, which caps the rail; the score plate sits right on top of that; the dial nests beside the meter's top,
     // against the rail. One piece, joined, nothing hanging off on its own. Its top kept low (the meter's top at 67%
     // of the screen's height) so the meters stay short
-    float ox0, oy0, ox1, oy1, outer = flipped ? HALF_W + ST_RAIL_W : -HALF_W - ST_RAIL_W, inner = flipped ? HALF_W : -HALF_W;
+    float ox0, oy0, ox1, oy1, outer = flipped ? HUD_W + ST_RAIL_W : -HUD_W - ST_RAIL_W, inner = flipped ? HUD_W : -HUD_W;
     st_pt(outer, 0, &ox0, &oy0);
     st_pt(outer, zvis, &ox1, &oy1);
     float ix0, iy0, ix1, iy1;
@@ -21212,9 +21260,9 @@ static void draw_hud_up(void)
 {
     if (!G.vocal) {
         float lx, ly, lx2, ly2, rx, ry;
-        st_pt(-HALF_W, 0, &lx, &ly), st_pt(-HALF_W, Z_FAR, &lx2, &ly2), st_pt(HALF_W, 0, &rx, &ry);
+        st_pt(-HUD_W, 0, &lx, &ly), st_pt(-HUD_W, Z_FAR, &lx2, &ly2), st_pt(HUD_W, 0, &rx, &ry);
         const float left = lx > rx ? 1 : -1;        // (this camera has the board the other way round: whichever side's on the screen's left)
-        const float zm = st_z_at(-HALF_W - ST_RAIL_W, ly - (ly - fmaxf(ly2, 0)) * 0.70f, Z_FAR);
+        const float zm = st_z_at(-HUD_W - ST_RAIL_W, ly - (ly - fmaxf(ly2, 0)) * 0.70f, Z_FAR);
         st_spine_z = st_plates_z = -1;
         st_rail(left, Z_FAR, zm, G.rock, true, false);
         st_rail(-left, Z_FAR, zm, G.sp < 0 ? 0 : G.sp > 1 ? 1 : G.sp, false, G.sp_active);
@@ -21310,17 +21358,17 @@ static const float gh_ph[GH_MOST] = {0.058f, 0.046f, 0.046f}, gh_pw[GH_MOST] = {
 static bool gh_places(GhHud * g)
 {
     float ix[2], iy[2], fx[2], fy[2], bx[2], by[2], gx[2], gy[2], lx, ly;
-    project(-HALF_W, 0, 0, &lx, &ly);
+    project(-HUD_W, 0, 0, &lx, &ly);
     float rx, ry;
-    project(HALF_W, 0, 0, &rx, &ry);
+    project(HUD_W, 0, 0, &rx, &ry);
     g->left = lx > rx ? 1 : -1;
     const float zf = 12;
     if (fabsf(rx - lx) < 60)
         return false;
     for (int k = 0; k < 2; k++) {
         const float side = k ? -g->left : g->left;
-        st_pt(side * HALF_W, 0, &ix[k], &iy[k]), st_pt(side * HALF_W, zf, &fx[k], &fy[k]);
-        st_pt(side * (HALF_W + ST_HANG), 0, &bx[k], &by[k]), st_pt(side * (HALF_W + ST_HANG), zf, &gx[k], &gy[k]);
+        st_pt(side * HUD_W, 0, &ix[k], &iy[k]), st_pt(side * HUD_W, zf, &fx[k], &fy[k]);
+        st_pt(side * (HUD_W + ST_HANG), 0, &bx[k], &by[k]), st_pt(side * (HUD_W + ST_HANG), zf, &gx[k], &gy[k]);
     }
     if (fy[0] > iy[0] - 40)
         return false;
@@ -21361,7 +21409,7 @@ static bool gh_places(GhHud * g)
             *(k ? &g->r[row] : &g->l[row]) = h;
         }
     #undef AT
-    g->top_z = st_z_at(g->left * HALF_W, py[0] + 1.5f, Z_FAR);
+    g->top_z = st_z_at(g->left * HUD_W, py[0] + 1.5f, Z_FAR);
     return true;
 }
 
@@ -21397,8 +21445,8 @@ static void gh_rails(const GhHud * g)
         st_hung_shadow(&g->r[k]);
     for (int side = -1; side < 2; side += 2) {
         if (side == g->left || g->nr)
-            st_hang(side * HALF_W, side, Z_NEAR, g->top_z);
-        st_bar(side * HALF_W, side, Z_NEAR + 0.01f, g->top_z);
+            st_hang(side * HUD_W, side, Z_NEAR, g->top_z);
+        st_bar(side * HUD_W, side, Z_NEAR + 0.01f, g->top_z);
     }
 }
 

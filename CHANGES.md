@@ -2,6 +2,16 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (20) — Guitar Hero 3's road, and a PS5 that hears you
+Asked for again and again as "the highway camera", and measured each time as the same: where the road lies and how fast it goes were Guitar Hero 3's already. With the game itself running beside ours, the same song at the same moment, it was plain what wasn't: everything painted on it.
+- **Its lines** (`src/road.inc`): a solid bar on every beat and a thinner one on every half (none at over 180 beats a minute), three to five lines of the screen thick however far off. Ours had World Tour's: a hair, on the beats alone, one or two in sight where theirs has five. They're what says how fast it goes.
+- **Its strings**, wound steel as thick as they are there, all the way up, each into a black clip behind its button; ours were a pixel wide.
+- **Its edges**: the road ends at the outer buttons, in a thin line that changes colour on every beat: pale blue, bluer with Star Power to use, red when it's nearly over. The steel rails are gone from above the meters (under them the HUD's rail is as it was).
+- **The PS5's microphone works** (`tools/ps5/mic.h`): a console numbers its users in the hundreds of millions, and anything over 15 was thrown away as nonsense: it was never once opened. And singing with the controller's own switched off says so.
+- **No gap after a pause**: gone on with, a song began before there was anything of it to play, a tenth of a second lost each time. The log says where there's ever one.
+- **Random picks stages with an audience**, and none of the last five again. World Tour's studio and Tool's room are there by their names.
+- Tests: `GHV_OLDROAD=1`: the road as it was.
+
 ## 2027-01-01 (19) — Lasers over their heads, and a bonfire that burns
 - **The lasers don't go through the band** (`ambient_lasers`). They were aimed down from behind the drums into the crowd, eighteen hard blue lines over whoever was playing, and the same figure on every stage at the same time: with each stage's own Star Power behind it (comets, glow sticks, records, a dragon) they all
   looked alike. Out over the band and the crowd now, as they're hung: one side's in Star Power's blue, the other's in the stage's own colour that moment, violet where that's a blue too, and a stage begins with a figure of its own.

@@ -1745,6 +1745,7 @@ static const LangLine lang_pt[] = {
     {"As recorded", "Como gravada"},
     {"Light tune", "Afinação leve"},
     {"No microphone", "Sem microfone"},
+    {"The microphone is muted: the button under PS turns it on", "O microfone está mudo: o botão embaixo do PS liga"},
     {"Keyboard", "Teclado"},
     {"not a .sng package", "não é um pacote .sng"},
     {"can't read the folder", "não dá pra ler a pasta"},

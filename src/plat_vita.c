@@ -1059,6 +1059,8 @@ bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
     return th >= 0 && sceKernelStartThread(th, sizeof(ts), &ts) >= 0;
 }
 
+bool plat_mic_muted(void) { return false; }
+
 int plat_mic_open(int grain, int rate)
 {
     int port = sceAudioInOpenPort(SCE_AUDIO_IN_PORT_TYPE_VOICE, grain, rate, SCE_AUDIO_IN_PARAM_FORMAT_S16_MONO);

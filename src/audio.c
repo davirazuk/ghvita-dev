@@ -78,6 +78,9 @@ static float fade_vol = 1, fade_target = 1, fade_step;
 static float music_vol = 1, effects_vol = 1, duck_vol = 1;
 static volatile int underruns;
 static int underruns_logged;           // the count at the last song's log line
+enum { GAPS = 12 };
+static int64_t gap_at[GAPS];
+static int gap_n;
 static float song_speed = 1;            // not 1: the song plays slower and lower, or faster and higher, like a tape (practice)
 static float slow_pos;                  // where the next output frame falls in the slowed buffer
 #define MAX_SPEED 2               // the fastest the stretch goes
@@ -461,7 +464,11 @@ static void mix(int16_t * out, int frames)
             int take = (int)avail < n ? (int)avail : n;
             if (take < n && !st->eof) {
                 __sync_fetch_and_add(&st->skip, n - take);
-                underruns++;
+                if (!previewing) {
+                    underruns++;
+                    if (gap_n < GAPS && (!gap_n || song_frame - gap_at[gap_n - 1] > AUDIO_RATE / 4))
+                        gap_at[gap_n++] = song_frame;       // (where, for the log: one line for however many stems and buffers it lasted)
+                }
             }
             float v0 = st->vol * f0 * music_vol * duck_vol, v1 = st->vol_target * fade_vol * music_vol * duck_vol;
             float dv = take > 0 ? (v1 - v0) / take : 0;
@@ -819,13 +826,15 @@ static void song_play(double from, double lead_in)
     unlock_decoders();
     // A song starts a little early: give the decoders that lead-in to put some audio in the rings, so the first
     // buffers aren't silence the mixer has to skip (the opening notes vanished and everything after ran a few
-    // frames out). A seek (lead_in 0) doesn't wait, so practice and a resync stay as responsive as they were.
-    if (lead_in > 0.5 && !previewing) {
-        int64_t until = plat_now_us() + 350000;
+    // frames out). A seek (lead_in 0) waits for a little of it, a few thousandths of a second as a rule: it didn't, and every time the game was gone on with after a pause a tenth of a second of the song was missing.
+    if (!previewing) {
+        const bool lead = lead_in > 0.5;
+        const uint32_t want = lead ? 8192 : 3072;
+        int64_t until = plat_now_us() + (lead ? 350000 : 90000);
         for (;;) {
             bool ready = true;
             for (int i = 0; i < stream_count; i++)
-                if (streams[i].open && !streams[i].eof && streams[i].wpos - streams[i].rpos < 8192)
+                if (streams[i].open && !streams[i].eof && streams[i].wpos - streams[i].rpos < want)
                     ready = false;
             if (ready || plat_now_us() >= until)
                 break;
@@ -1085,6 +1094,9 @@ void audio_log_cost(void)
         plat_log("audio: %d underruns this song (%.1f ms skipped); whammy %d frames, avg %.0f us, slowest %d us; buffer %d us",
                  ur, ur * 512 * 1000.0 / AUDIO_RATE, bend_frames, bend_frames ? (double)bend_us / bend_frames : 0,
                  bend_worst, 512 * 1000000 / AUDIO_RATE);
+    for (int i = 0; i < gap_n; i++)
+        plat_log("audio: a gap at %.2f s of the song", (double)gap_at[i] / AUDIO_RATE);
+    gap_n = 0;
     underruns_logged = underruns;
     bend_us = bend_frames = bend_worst = 0;
 }

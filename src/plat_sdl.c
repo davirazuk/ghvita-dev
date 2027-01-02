@@ -3479,6 +3479,15 @@ int plat_mic_open(int grain, int rate)
     return 0;
 }
 
+bool plat_mic_muted(void)
+{
+#ifdef __PROSPERO__
+    return mic_port >= 0 && mic_state >= 0 && (mic_state & 4);
+#else
+    return false;
+#endif
+}
+
 #ifdef __EMSCRIPTEN__
 int plat_mic_available(int port)
 {

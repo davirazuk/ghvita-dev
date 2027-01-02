@@ -176,6 +176,7 @@ void plat_run_updater(const char * staged, const char * app, const char * old); 
 void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(int64_t frame, int64_t when_us));
 // the microphone: a port (<0: none), read blocks until a grain of mono samples is in
 int plat_mic_open(int grain, int rate);
+bool plat_mic_muted(void);              // it's open, and switched off on the controller itself (a PS5's: the button under the PS one)
 void plat_mic_read(int port, short * out);
 #ifdef __EMSCRIPTEN__
 int plat_mic_available(int port);         // the browser: samples waiting to be read (it can't wait for them)

@@ -53,7 +53,8 @@ static int ps5_mic_open(int grain, int rate)
         return -1;
     int user = -1;
     int ur = sceUserServiceGetInitialUser(&user);
-    if (ur < 0 || user < 0 || user > 15) {
+    // (a console's users are numbered in the hundreds of millions, 454179703 for one: anything over 15 was thrown away here as nonsense, and no PS5 ever opened its microphone)
+    if (ur < 0 || user < 0) {
         plat_log("mic: AudioIn user %d (error %d)", user, ur);
         return -1;
     }
