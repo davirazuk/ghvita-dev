@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (23) — Cymbals of bronze
+- **The cymbals are metal** (`cymbal_pic`, `cymbal_corners`). They took the lamps' colour like a shirt and mirrored the hall like a guitar: bright green discs on one stage, pink ones on the next. What makes a cymbal one is that it's turned on a lathe, and its rings throw a lamp back along one line through the middle: a wedge of light either
+  side of the bell, that swings round as it's struck or the camera goes by. Each has its own shape taken out of the kit's mesh (`cymbals_find`), one light for all of it, and the lamps' colour only as a tint on bronze. On everything but a Vita and the plain phones' game, which have no mirrors.
+- **The band carries on through a short rest** (`band_playing`): with a note on every other beat the bassist was told to stop and to begin again every second, his sway pumped up and down with it, and the camera took him for somebody with nothing to play. And paused, the singer no longer goes from singing to not and back.
+- Tests: `GHV_OLDCYMBALS=1`.
+
 ## 2027-01-01 (22) — Guitar Hero 3's camera, rails of metal, and a steady 60
 - **The highway's camera is Guitar Hero 3's** (`setup_camera`), worked out from the game itself running beside ours: one camera puts its road, its lanes and its notes where it has them at every moment, to a tenth of a dot. What was called that before was World Tour's, and so was 1348's: that one only had the road's paint changed.
   World Tour's is a choice now (Options, Highway camera), with its own lines and strings; the classic look has its silver bars again, which 1348 had taken from it.

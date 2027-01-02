@@ -10163,7 +10163,9 @@ static bool band_playing(int r, double beat_len)
             }
     }
     double next = b->next < p->note_count ? p->notes[b->next].time / 1e6 : 1e9;
-    return G.t > 0 && (G.t < b->held + beat_len || next - G.t < beat_len * 0.5);
+    // (and through a rest that's soon over they carry on, the chart knows it: with a note on every other beat the bassist stopped and began again every second, his sway pumped up and down with it, and the
+    // camera took him for somebody with nothing to play)
+    return G.t > 0 && (G.t < b->held + beat_len || next - G.t < beat_len * 0.5 || (b->held > 0 && next - b->held < 2.4));
 }
 
 // A member's cell as a stiff card: the feet stay on their mark (and the kit under the drummer), and from there up
@@ -10701,6 +10703,8 @@ static void draw_band(double beat)
         // (a member with a chart plays it whatever the music's level: with the music turned down, or a quiet part, the
         // drummer sat idle through the notes)
         bool playing = band_playing(r, beat_len) && (G.band_loud > 0.03f || (r != 1 && G.band_part[r].part));
+        if (G.paused)
+            playing = bp->on;           // (paused: as they were. With no sound the singer went quiet, and on again at every click of the menu)
         bool anew = rest_tick(r, playing);
         bp->on = playing;
 #ifndef __vita__

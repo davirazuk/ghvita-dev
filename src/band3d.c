@@ -121,6 +121,9 @@ typedef struct {
     struct {
         bool tried;
         int nv, nt, nb, chrome;                 // (chrome: the last so many of its triangles are the kit's hardware)
+        int bronze, ncy;                        // (and after those, its cymbals: bronze triangles, ncy corners. cy of each: where on the disc, across and along it, and which way each of those two goes in the model)
+        uint16_t * cy_at;
+        float (* cy)[9];                        // (and the last: which cymbal)
         uint16_t * at, * idx;
         float * nor, * xyz, * uv, * k;          // (k: how much of it mirrors)
         uint8_t * ink;                          // (and in what colour; the fourth: how much of what's under it that hides, where it's metal)
@@ -1951,7 +1954,7 @@ static void free_groups(B3Mesh * mesh)
 #endif
     free(mesh->all);
 #ifndef __vita__
-    free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col), free(mesh->gloss.k), free(mesh->gloss.of), free(mesh->gloss.ink);
+    free(mesh->gloss.cy), free(mesh->gloss.cy_at), free(mesh->gloss.at), free(mesh->gloss.idx), free(mesh->gloss.nor), free(mesh->gloss.xyz), free(mesh->gloss.uv), free(mesh->gloss.col), free(mesh->gloss.k), free(mesh->gloss.of), free(mesh->gloss.ink);
     free(mesh->wet.at), free(mesh->wet.idx), free(mesh->wet.pt), free(mesh->wet.way), free(mesh->wet.k), free(mesh->wet.n), free(mesh->wet.nor), free(mesh->wet.xyz), free(mesh->wet.uv), free(mesh->wet.col);
     memset(&mesh->wet, 0, sizeof(mesh->wet));
     memset(&mesh->gloss, 0, sizeof(mesh->gloss));
@@ -12591,6 +12594,146 @@ static Tex * gloss_hall(bool chrome)
     return pic[chrome] = t;
 }
 
+// A cymbal. Coloured by the lamps like a shirt is and mirroring the hall like a guitar, it was a plastic disc: bright green on one stage, pink on the next. What makes one a cymbal is how it's made: turned on a
+// lathe, all of it fine rings round its middle, and rings throw a lamp back along one line through the middle and nowhere else - a bright wedge either side of the bell, that swings round as it's struck or
+// the camera goes by. So here's a bronze disc with its rings and that wedge in it, lying along x: each one is laid with it turned to where its lamp is (cymbal_corners)
+static Tex * cymbal_pic(void)
+{
+    static Tex * t;
+    static bool had;
+    enum { N = 256 };
+    if (had)
+        return t;
+    had = true;
+    uint8_t * px = malloc(N * N * 4);
+    if (!px)
+        return NULL;
+    static float ring[512], tone[40];
+    uint32_t seed = 77;
+    for (int i = 0; i < 512; i++)
+        seed = seed * 1664525u + 1013904223u, ring[i] = (seed >> 16 & 255) / 255.0f;
+    for (int i = 0; i < 40; i++)
+        seed = seed * 1664525u + 1013904223u, tone[i] = (seed >> 16 & 255) / 255.0f;
+    for (int y = 0; y < N; y++)
+        for (int x = 0; x < N; x++) {
+            const float u = (x + 0.5f) / N * 2 - 1, v = (y + 0.5f) / N * 2 - 1, r = fminf(1, sqrtf(u * u + v * v)), ca = fabsf(u) / fmaxf(sqrtf(u * u + v * v), 1e-4f);
+            const float a = atan2f(v, u);
+            const float ri = r * 190, ti = r * 17, rf = ri - floorf(ri), tf = ti - floorf(ti);
+            const float fine = ring[(int)ri] * (1 - rf) + ring[(int)ri + 1] * rf, tonal = tone[(int)ti] * (1 - tf) + tone[(int)ti + 1] * tf;
+            const float groove = 0.5f + 0.5f * sinf(r * 6.2831853f * 24 + 2.2f * tonal);
+            const bool bell = r < 0.185f;
+            // what it is with no lamp on it: brown gold, in rings, its bell a smooth dome, a dark line round that, its edge worn bright
+            float b = 0.40f + 0.060f * (groove - 0.5f) + 0.110f * (fine - 0.5f) + 0.090f * (tonal - 0.5f);
+            b = bell ? 0.42f + 0.20f * (1 - r / 0.185f) : b;
+            b *= r > 0.180f && r < 0.205f ? 0.66f : 1;
+            b *= r > 0.972f ? 1.35f : 1;
+            // the lamp: a narrow wedge, a wide faint one under it, and two weaker lamps' off to the sides; rings in all of it
+            const float off1 = fabsf(cosf(a - 1.12f)), off2 = fabsf(cosf(a + 0.78f));
+            float w = 1.15f * powf(ca, 44) + 0.34f * powf(ca, 7) + 0.55f * powf(off1, 70) + 0.34f * powf(off2, 90);
+            w *= (0.55f + 0.45f * fine) * (0.70f + 0.30f * groove);
+            w *= bell ? 0.25f : r < 0.26f ? 0.25f + 0.75f * (r - 0.185f) / 0.075f : 1;
+            if (bell) {
+                const float dx = u + 0.055f, dy = v + 0.03f;
+                w += 0.80f * expf(-(dx * dx + dy * dy) / 0.0022f);
+            }
+            static const float bronze[3] = {1.00f, 0.735f, 0.375f}, lamp[3] = {1.00f, 0.905f, 0.690f};
+            uint8_t * o = px + (y * N + x) * 4;
+            for (int c = 0; c < 3; c++)
+                o[c] = (uint8_t)(255 * fminf(1, b * bronze[c] + 0.66f * w * lamp[c]));
+            o[3] = 255;
+        }
+    t = tex_rgba(px, N, N, TEX_MIPMAP);
+    free(px);
+    return t;
+}
+
+// whether a corner's a cymbal's, by where it is in the kit's picture, which has one from above and one from below
+static bool cymbal_uv(const float * uv)
+{
+    static const float disc[2][3] = {{0.254f, 0.251f, 0.256f}, {0.878f, 0.142f, 0.166f}};
+    const float u = uv[0] - floorf(uv[0]), v = uv[1] - floorf(uv[1]);
+    return (u - disc[0][0]) * (u - disc[0][0]) + (v - disc[0][1]) * (v - disc[0][1]) < disc[0][2] * disc[0][2] || (u - disc[1][0]) * (u - disc[1][0]) + (v - disc[1][1]) * (v - disc[1][1]) < disc[1][2] * disc[1][2];
+}
+
+static float gloss_far(const float * a, const float * b)
+{
+    return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
+}
+
+static void gloss_cross(const float * a, const float * b, float * o)
+{
+    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
+}
+
+// Each cymbal by itself, out of the mesh: whose each of the part's triangles is (-1: no cymbal's), its middle, two ways across it at right angles, and how wide. (Not out of its picture: that's laid on by the
+// slice, each the last one's mirror image, and the wedge of light came out in slices too)
+enum { CYMBALS = 24 };
+typedef struct { float at[3], x[3], y[3], r; } Cymbal;
+static int cymbals_find(const B3Part * p, int8_t * whose, Cymbal * out)
+{
+    int * of = malloc((size_t)(p->tc + 1) * sizeof(int)), nc = 0;
+    for (int k = 0; k < p->tc; k++) {
+        bool is = true;
+        for (int c = 0; c < 3; c++)
+            is = is && cymbal_uv(p->v[p->idx[k * 3 + c]].uv) && p->v[p->idx[k * 3 + c]].j[0] >= 128;
+        whose[k] = -1;
+        if (of)
+            of[k] = is ? k : -1;
+    }
+    for (int a = 0; of && a < p->tc; a++)
+        for (int b = a + 1; b < p->tc && of[a] >= 0; b++) {
+            bool touch = false;
+            for (int c = 0; of[b] >= 0 && of[b] != of[a] && c < 9 && !touch; c++)
+                touch = gloss_far(p->v[p->idx[a * 3 + c / 3]].p, p->v[p->idx[b * 3 + c % 3]].p) < 1e-7f;
+            if (touch) {
+                const int was = of[b], is = of[a];
+                for (int k = 0; k < p->tc; k++)
+                    of[k] = of[k] == was ? is : of[k];
+            }
+        }
+    for (int a = 0; of && a < p->tc; a++) {
+        if (of[a] != a || nc >= CYMBALS)
+            continue;
+        Cymbal * o = &out[nc];
+        float n[3] = {0, 0, 0}, all = 0;
+        memset(o, 0, sizeof(*o));
+        for (int k = a; k < p->tc; k++) {
+            if (of[k] != a)
+                continue;
+            const B3Vert * q[3] = {&p->v[p->idx[k * 3]], &p->v[p->idx[k * 3 + 1]], &p->v[p->idx[k * 3 + 2]]};
+            float e[3], f[3], g[3];
+            for (int c = 0; c < 3; c++)
+                e[c] = q[1]->p[c] - q[0]->p[c], f[c] = q[2]->p[c] - q[0]->p[c];
+            gloss_cross(e, f, g);
+            const float area = sqrtf(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]), way = g[0] * n[0] + g[1] * n[1] + g[2] * n[2] < 0 ? -1 : 1;
+            for (int c = 0; c < 3; c++)
+                n[c] += way * g[c], o->at[c] += area * (q[0]->p[c] + q[1]->p[c] + q[2]->p[c]) / 3;
+            all += area;
+        }
+        const float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (all < 1e-5f || l < 1e-6f)
+            continue;
+        for (int c = 0; c < 3; c++)
+            o->at[c] /= all, n[c] /= l;
+        const float up[3] = {fabsf(n[0]) < 0.7f, fabsf(n[0]) >= 0.7f, 0};
+        gloss_cross(up, n, o->x);
+        const float xl = sqrtf(o->x[0] * o->x[0] + o->x[1] * o->x[1] + o->x[2] * o->x[2]);
+        for (int c = 0; c < 3; c++)
+            o->x[c] /= xl;
+        gloss_cross(n, o->x, o->y);
+        for (int k = a; k < p->tc; k++)
+            for (int c = 0; of[k] == a && c < 3; c++) {
+                float u = 0, v = 0;
+                for (int e = 0; e < 3; e++)
+                    u += (p->v[p->idx[k * 3 + c]].p[e] - o->at[e]) * o->x[e], v += (p->v[p->idx[k * 3 + c]].p[e] - o->at[e]) * o->y[e];
+                o->r = fmaxf(o->r, sqrtf(u * u + v * v)), whose[k] = (int8_t)nc;
+            }
+        nc++;
+    }
+    free(of);
+    return nc;
+}
+
 // The kit's stands, hoops and lugs: one picture's on every kit there is, all of it bare metal but for the cymbals, the skins, and the felt and rubber
 static bool kit_metal(const float * uv)
 {
@@ -12608,16 +12751,6 @@ static bool gloss_bone(const Band3D * m, int b)
     if (m->nbones > 128)
         return b >= 128 && b <= 135;
     return m->nbones == 128 && (b == GUITAR_BODY || (b >= 122 && b <= 125 && strstr(m->name, "vocal")));
-}
-
-static float gloss_far(const float * a, const float * b)
-{
-    return (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]);
-}
-
-static void gloss_cross(const float * a, const float * b, float * o)
-{
-    o[0] = a[1] * b[2] - a[2] * b[1], o[1] = a[2] * b[0] - a[0] * b[2], o[2] = a[0] * b[1] - a[1] * b[0];
 }
 
 // The fingerboard's bare wood, and the neck behind it's satin: no lacquer on either (all of it mirrored, and the neck was a gold bar with no frets on it).
@@ -12718,20 +12851,26 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
     for (int i = 0; i < mesh->nparts && m->nbones > 128 && !getenv("GHV_OLDKIT"); i++)
         if (mesh->parts[i].vc > 0 && mesh->parts[i].v[0].j[0] >= 128 && (metal < 0 || mesh->parts[i].tc > mesh->parts[metal].tc))
             metal = i;
-    int plain = 0;
-    // (counted, then what's painted put down, then what's metal)
-    for (int pass = 0; pass < 3; pass++) {
+    int plain = 0, upto = 0;
+    Cymbal cymbal[CYMBALS];
+    int8_t * whose = metal >= 0 && !getenv("GHV_OLDCYMBALS") ? malloc((size_t)mesh->parts[metal].tc + 1) : NULL;        // (tests: as they were)
+    const bool lathe = whose && cymbals_find(&mesh->parts[metal], whose, cymbal) > 0;
+    // (counted, then what's painted put down, then what's metal, then the cymbals)
+    for (int pass = 0; pass < 4; pass++) {
         int at = 0;
         if (pass < 2)
             nt = 0;
-        else
+        else if (pass == 2)
             plain = nt;
+        else
+            upto = nt;
         for (int i = 0; i < mesh->nparts; i++) {
             const B3Part * p = &mesh->parts[i];
             for (int k = 0; k < p->tc; k++) {
                 const bool own = p->metal && p->metal[p->idx[k * 3] * 4 + 3];           // (a guitar's hardware: metal_find's)
                 const bool bare = own || (i == metal && kit_metal(p->v[p->idx[k * 3]].uv) && kit_metal(p->v[p->idx[k * 3 + 1]].uv) && kit_metal(p->v[p->idx[k * 3 + 2]].uv));
-                if (pass && bare != (pass == 2))
+                const Cymbal * cy = lathe && i == metal && whose[k] >= 0 ? &cymbal[whose[k]] : NULL;
+                if (pass && (cy ? 3 : bare ? 2 : 1) != pass)
                     continue;
                 int of[3] = {-1, -1, -1};
                 for (int c = 0; c < 3; c++) {
@@ -12771,6 +12910,21 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
                     memcpy(mesh->gloss.ink + to[w] * 4, own ? p->metal + p->idx[k * 3 + c] * 4 : cym ? gold : white, 4);
                     mesh->gloss.idx[nt * 3 + c] = (uint16_t)to[w];
                 }
+                for (int c = 0; pass == 3 && mesh->gloss.cy && c < 3; c++) {
+                    const B3Vert * v = &p->v[p->idx[k * 3 + c]];
+                    const int w = to[at + p->idx[k * 3 + c]];
+                    int n = 0;
+                    while (n < mesh->gloss.ncy && mesh->gloss.cy_at[n] != w)
+                        n++;
+                    if (n < mesh->gloss.ncy)
+                        continue;
+                    float * o = mesh->gloss.cy[mesh->gloss.ncy];
+                    mesh->gloss.cy_at[mesh->gloss.ncy++] = (uint16_t)w;
+                    o[0] = o[1] = 0;
+                    for (int e = 0; e < 3; e++)
+                        o[0] += (v->p[e] - cy->at[e]) * cy->x[e] / cy->r, o[1] += (v->p[e] - cy->at[e]) * cy->y[e] / cy->r, o[2 + e] = cy->x[e], o[5 + e] = cy->y[e];
+                    o[8] = (float)(cy - cymbal);
+                }
                 nt++;
             }
             at += p->vc;
@@ -12781,14 +12935,18 @@ static void gloss_make(Band3D * m, B3Mesh * mesh)
             mesh->gloss.at = malloc((size_t)nv * 2), mesh->gloss.idx = malloc((size_t)nt * 6), mesh->gloss.nor = malloc((size_t)nv * 12);
             mesh->gloss.xyz = malloc((size_t)nv * 12), mesh->gloss.uv = malloc((size_t)nv * 8), mesh->gloss.col = malloc((size_t)nv * 4);
             mesh->gloss.k = malloc((size_t)nv * 4), mesh->gloss.of = malloc((size_t)nv), mesh->gloss.ink = malloc((size_t)nv * 4);
+            if (lathe)
+                mesh->gloss.cy = malloc((size_t)nv * sizeof(*mesh->gloss.cy)), mesh->gloss.cy_at = malloc((size_t)nv * 2);
+            if (!mesh->gloss.cy_at)
+                free(mesh->gloss.cy), mesh->gloss.cy = NULL;
             if (!mesh->gloss.ink || !mesh->gloss.at || !mesh->gloss.idx || !mesh->gloss.nor || !mesh->gloss.xyz || !mesh->gloss.uv || !mesh->gloss.col || !mesh->gloss.k || !mesh->gloss.of) {
                 nt = 0;
                 break;
             }
         }
     }
-    mesh->gloss.nv = nv, mesh->gloss.nt = nt, mesh->gloss.chrome = nt ? nt - plain : 0;
-    free(to), free(all);
+    mesh->gloss.nv = nv, mesh->gloss.nt = nt, mesh->gloss.chrome = nt ? upto - plain : 0, mesh->gloss.bronze = nt ? nt - upto : 0;
+    free(to), free(all), free(whose);
 }
 
 // the camera out of the matrix that puts a pose on the screen: its right, its up, the way it looks, and where it is (x = y = w = 0 there)
@@ -12917,6 +13075,45 @@ static void gloss_send(const float mv[16], Tex * hall, bool over, const float * 
     gfx_blend(BLEND_ALPHA);
     gfx_mesh_bias(false);
     gfx_mesh_state(true, 0.45f);
+}
+
+// Each cymbal's corners: where on the picture, for its wedge to lie along the line its lamp comes back on, and how bright. The lamp hangs over them and a little to the front; half way between it and the eye
+// is what a ring has to face to throw one into the other, and only those along that line do. In the lamps' colour, but bronze still: a cymbal under a green lamp is a green glint on brown gold
+static void cymbal_corners(const GlossCam * g, B3Mesh * mesh, float (*T)[9], const uint32_t * lit)
+{
+    // (one light for all of a cymbal, the middle of what its corners have: they're lit by the slice, each facing its own way, and it came out as a cake)
+    float sum[CYMBALS][3] = {{0}}, top_of[CYMBALS] = {0};
+    int many[CYMBALS] = {0};
+    for (int i = 0; i < mesh->gloss.ncy; i++) {
+        const int n = (int)mesh->gloss.cy[i][8];
+        const uint32_t c = lit[mesh->gloss.at[mesh->gloss.cy_at[i]]];
+        float top = 0;
+        for (int e = 0; e < 3; e++)
+            sum[n][e] += (c >> (8 * e) & 255) / 255.0f, top = fmaxf(top, (c >> (8 * e) & 255) / 255.0f);
+        top_of[n] = fmaxf(top_of[n], top), many[n]++;
+    }
+    for (int i = 0; i < mesh->gloss.ncy; i++) {
+        const int w = mesh->gloss.cy_at[i], n = (int)mesh->gloss.cy[i][8];
+        const float * q = mesh->gloss.cy[i], * P = T[mesh->gloss.of[w]], * at = &mesh->gloss.xyz[w * 3];
+        float v[3], l = 1e-6f, hx = 0, hy = 0;
+        for (int c = 0; c < 3; c++)
+            v[c] = g->eye[c] - at[c], l += v[c] * v[c];
+        l = 1 / sqrtf(l);
+        for (int c = 0; c < 3; c++) {
+            const float h = v[c] * l + 0.80f * (c == 1) + 0.62f * g->r[c] - 0.15f * g->f[c];
+            const float ex = P[c * 3] * q[2] + P[c * 3 + 1] * q[3] + P[c * 3 + 2] * q[4], ey = P[c * 3] * q[5] + P[c * 3 + 1] * q[6] + P[c * 3 + 2] * q[7];
+            hx += h * ex, hy += h * ey;
+        }
+        const float hl = 1 / sqrtf(hx * hx + hy * hy + 1e-9f), cs = hx * hl, sn = hy * hl;
+        mesh->gloss.uv[w * 2] = 0.5f + 0.492f * (cs * q[0] + sn * q[1]), mesh->gloss.uv[w * 2 + 1] = 0.5f + 0.492f * (cs * q[1] - sn * q[0]);
+        const float k[3] = {sum[n][0] / many[n], sum[n][1] / many[n], sum[n][2] / many[n]}, top = fmaxf(k[0], fmaxf(k[1], k[2]));
+        // (a little lighter on the side the lamp's on)
+        const float bright = fminf(1, (0.05f + 0.75f * top + 0.45f * top_of[n]) * (1 + 0.14f * (cs * q[0] + sn * q[1])));
+        uint32_t o = 0xff000000u;
+        for (int e = 0; e < 3; e++)
+            o |= (uint32_t)(255 * fminf(1, bright * (0.62f + 0.38f * k[e] / fmaxf(top, 0.02f)))) << (8 * e);
+        mesh->gloss.col[w] = o;
+    }
 }
 
 static void wet_make(B3Mesh * mesh)
@@ -13051,11 +13248,16 @@ static void band_gloss(Band3D * m, const Band3DDraw * d, B3Mesh * mesh, const fl
         }
         gloss_corners(&g, many, &mesh->gloss.xyz[from * 3], n, &mesh->gloss.at[from], lit, &mesh->gloss.k[from], much, &mesh->gloss.ink[from * 4], &mesh->gloss.uv[from * 2], &mesh->gloss.col[from]);
     }
-    const int plain = mesh->gloss.nt - mesh->gloss.chrome;
+    const int plain = mesh->gloss.nt - mesh->gloss.chrome - mesh->gloss.bronze;
     Tex * bare = mesh->gloss.chrome ? gloss_hall(true) : NULL;
     gloss_send(mv, hall, false, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx, plain * 3);
     if (bare)
         gloss_send(mv, bare, true, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx + plain * 3, mesh->gloss.chrome * 3);
+    Tex * lathe = mesh->gloss.bronze ? cymbal_pic() : NULL;
+    if (lathe) {
+        cymbal_corners(&g, mesh, T, lit);
+        gloss_send(mv, lathe, true, mesh->gloss.xyz, mesh->gloss.uv, mesh->gloss.col, mesh->gloss.idx + (plain + mesh->gloss.chrome) * 3, mesh->gloss.bronze * 3);
+    }
 }
 #endif
 
