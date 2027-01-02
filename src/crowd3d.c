@@ -1624,7 +1624,8 @@ static const char * const fragment_src =
     "}\n";
 
 // (and after everybody's: a man and a woman on their backs over the crowd, one of each holding somebody up; then, made as they're drawn, whoever's hands are on their way there)
-enum { SLOTS_M = 40, SLOTS_W = 28, S_SURF = SLOTS_M + SLOTS_W, S_CARRY = S_SURF + 2, SLOTS = S_CARRY + 2, LIFTERS = 24, ROWS = SLOTS + LIFTERS, MOST = 1400 };
+enum { SLOTS_M = 40, SLOTS_W = 28, S_SURF = SLOTS_M + SLOTS_W, S_CARRY = S_SURF + 2, SLOTS = S_CARRY + 2, S_PIT = SLOTS, POSES = S_PIT + CROWD_PIT, LIFTERS = 24, ROWS = POSES + LIFTERS, MOST = 1400 };
+// (from S_PIT on: whoever's in a pit, a pose each)
 typedef char surf_row_is_the_shaders[S_SURF == 68 ? 1 : -1];
 #define C3_FILE "crowd3d_5.bin"
 
@@ -1641,8 +1642,9 @@ static struct {
     int u_eye, u_all, u_key, u_stage, u_flash, u_air, u_half, u_wave, u_seen, u_beam, u_beams, u_fire;
     struct { uint32_t first, n; } lod[BODIES][LODS];
     // the poses, two sets: what's shown, and what's being made
-    float pal[2][SLOTS][PBONES * 12], hand[2][SLOTS][2][3];
-    int8_t held[2][SLOTS];              // (which hand's up, -1 none)
+    float pal[2][POSES][PBONES * 12], hand[2][POSES][2][3];
+    int8_t held[2][POSES];              // (which hand's up, -1 none)
+    int pits[2];                        // (how many of the pit's are made)
     int shown;
     bool posed, fresh;                  // (fresh: not sent yet)
     double asked;                       // the beat last asked for
@@ -2062,6 +2064,125 @@ static void surf_poses(const CrowdLook * look, int into)
     }
 }
 
+// ---- a pit's people. They were slid round in a ring, still clapping, their feet together
+static void pit_arms(Stance * s)
+{
+    for (int h = 0; h < 2; h++) {
+        const float e = s->out[h];
+        s->pole[h][0] = 0.35f + 0.65f * e, s->pole[h][1] = -0.80f * (1 - e) + 0.02f, s->pole[h][2] = 0.45f - 0.25f * e;
+    }
+}
+static void pit_mix(Stance * s, const Stance * to, float k)
+{
+    float * a = (float *)s;
+    const float * b = (const float *)to;
+    for (size_t i = 0; i < sizeof(Stance) / sizeof(float) && k > 0; i++)
+        a[i] += (b[i] - a[i]) * k;
+}
+
+// Walking, and running from two metres a second: each foot stands still on the floor for its part of the stride and comes through under them for the rest of it, the heel kicked up; the arms go against the
+// legs, the shoulders against the hips
+static void pit_run(const CrowdPit * p, Stance * s)
+{
+    const float go = fminf(1, fmaxf(0, (p->speed - 0.9f) / 1.5f)), some = fminf(1, p->speed / 0.5f), on_it = 0.60f - 0.25f * go, half = 0.5f * on_it * PIT_STRIDE(p->speed) * some, ph = p->phase * 6.2831853f;
+    memset(s, 0, sizeof(*s));
+    for (int h = 0; h < 2; h++) {
+        const float q = p->phase + 0.5f * (float)h, u = q - floorf(q), c = cosf(ph + 3.1415927f * (float)h);
+        if (u < on_it) {
+            const float k = u / on_it;
+            s->step[h][1] = half * (1 - 2 * k), s->heel[h] = some * 0.9f * fmaxf(0, (k - 0.62f) / 0.38f);
+        } else {
+            const float k = (u - on_it) / (1 - on_it), on = k * k * (3 - 2 * k);
+            s->step[h][1] = half * (2 * on - 1), s->lift[h] = some * (0.07f + 0.27f * go) * powf(sinf(3.1415927f * powf(k, 0.75f)), 1.2f), s->heel[h] = some * (0.9f * (1 - k) * (1 - k) - 0.25f * k * k);
+        }
+        // (c: 1 as that side's foot comes down in front, so that hand's behind)
+        const float fore = -c;
+        s->hand[h][0] = 0.34f - 0.06f * go * fmaxf(0, fore), s->hand[h][1] = -0.94f + go * (0.44f + 0.17f * fore), s->hand[h][2] = 0.10f + some * 0.12f * fore + go * (0.14f + 0.22f * fore);
+        s->palm[h][0] = -1, s->out[h] = 0.14f + 0.22f * go;
+        for (int k = 0; k < 4; k++)
+            s->curl[h][k] = 0.25f + 0.60f * go;
+        s->step[h][0] = -0.03f;
+    }
+    // (lowest as a foot takes them, highest between two: and off the floor there, running)
+    const float d = cosf(2 * (ph - 3.1415927f * on_it));
+    s->root[1] = some * (-0.02f - 0.045f * go - (0.012f + 0.032f * go) * d), s->hop = 0.045f * go * fmaxf(0, -d);
+    s->turn = -0.13f * go * cosf(ph), s->twist = (0.06f * some + 0.26f * go) * cosf(ph);
+    s->lean = 0.03f * some + 0.15f * go, s->bend = 0.05f + 0.10f * go, s->nod = 0.02f - 0.14f * go, s->tip = p->tip, s->side = -0.35f * p->tip, s->cock = -0.5f * p->tip;
+    if (p->r > 0.78f) {                 // (a fist up all the way round; or both hands on the back in front)
+        s->hand[0][0] += (0.40f - s->hand[0][0]) * go, s->hand[0][1] += (0.86f + 0.06f * d - s->hand[0][1]) * go, s->hand[0][2] += (0.20f - s->hand[0][2]) * go, s->up[0] = go, s->out[0] = 0.7f;
+    } else if (p->r < 0.20f)
+        for (int h = 0; h < 2; h++)
+            s->hand[h][0] += (0.24f - s->hand[h][0]) * go, s->hand[h][1] += (-0.02f + 0.04f * d - s->hand[h][1]) * go, s->hand[h][2] += (0.70f - s->hand[h][2]) * go, s->palm[h][0] = -1 + go, s->palm[h][1] = -0.5f * go, s->palm[h][2] = go, s->curl[h][1] = s->curl[h][2] = 0.2f;
+    pit_arms(s);
+}
+
+// On the spot: a bounce on every beat, knees coming up by turns, elbows and fists going round
+static void pit_bounce(float b, float r, Stance * s)
+{
+    b += r * 0.7f;
+    const float f = fabsf(sinf(b * 3.1415927f)), sw = sinf(b * 3.1415927f);
+    memset(s, 0, sizeof(*s));
+    s->hop = (0.07f + 0.06f * r) * powf(f, 1.3f), s->root[1] = -0.05f - 0.06f * (1 - f) * (1 - f), s->root[0] = 0.05f * sw;
+    s->twist = 0.42f * sw, s->turn = -0.15f * sw, s->bend = 0.20f, s->lean = 0.08f, s->nod = -0.06f + 0.22f * (1 - f), s->tip = 0.07f * sw;
+    for (int h = 0; h < 2; h++) {
+        const float w = 3.1415927f * (b + (float)h), up = fmaxf(0, sinf(w));
+        s->hand[h][0] = 0.40f + 0.20f * cosf(w), s->hand[h][1] = -0.20f + 0.34f * sinf(w), s->hand[h][2] = 0.44f + 0.20f * cosf(w + 0.6f);
+        s->palm[h][0] = -0.8f, s->palm[h][2] = 0.4f, s->out[h] = 0.92f, s->shrug[h] = 0.10f * up;
+        for (int k = 0; k < 4; k++)
+            s->curl[h][k] = 1;
+        s->lift[h] = 0.20f * up * up, s->step[h][0] = 0.09f, s->step[h][1] = 0.05f + 0.10f * up;
+    }
+    pit_arms(s);
+}
+
+static void pit_poses(const CrowdLook * look, int into)
+{
+    const float b = (float)(look->beat - floor(look->beat / 64) * 64);
+    const int n = look->pits < CROWD_PIT ? look->pits : CROWD_PIT;
+    for (int i = 0; i < n; i++) {
+        const CrowdPit * p = &look->pit[i];
+        float * pal = C.pal[into][S_PIT + i], * as = C.pal[into][p->as];
+        C.held[into][S_PIT + i] = -1;
+        if (p->own > 0.999f) {
+            memcpy(pal, as, sizeof(C.pal[0][0])), memcpy(C.hand[into][S_PIT + i], C.hand[into][p->as], sizeof(C.hand[0][0])), C.held[into][S_PIT + i] = C.held[into][p->as];
+            continue;
+        }
+        Stance s, q;
+        pit_run(p, &s);
+        if (p->mosh > 0.01f)
+            pit_bounce(b, p->r, &q), pit_mix(&s, &q, p->mosh);
+        if (p->shove > 0 && p->shove < 1) {
+            // drawn in, thrown out, and held there a moment
+            const float t = p->shove, in = fminf(1, t / 0.22f), out = fminf(1, fmaxf(0, (t - 0.18f) / 0.16f)), k = in * fminf(1, (1 - t) / 0.35f);
+            q = s;
+            for (int h = 0; h < 2; h++) {
+                q.hand[h][0] = 0.20f + 0.02f * out, q.hand[h][1] = -0.16f + 0.18f * out, q.hand[h][2] = 0.30f + 0.66f * out, q.palm[h][0] = 0, q.palm[h][1] = 0.3f, q.palm[h][2] = 1, q.out[h] = 0.55f - 0.25f * out;
+                for (int c = 0; c < 4; c++)
+                    q.curl[h][c] = 0.15f;
+            }
+            q.lean = 0.10f + 0.18f * out, q.bend = 0.10f + 0.12f * out, q.nod = -0.05f, q.twist = 0, q.up[0] = q.up[1] = 0, q.step[0][1] = s.step[0][1] * 0.5f + 0.24f, q.step[1][1] = s.step[1][1] * 0.5f - 0.24f, q.root[1] = -0.08f;
+            pit_arms(&q), pit_mix(&s, &q, k);
+        }
+        if (p->fall > 0.01f) {
+            // thrown back: the chest first, then the arms and the head after it, a foot behind to catch them
+            const float k = p->fall * p->fall * (3 - 2 * p->fall), w = sinf(p->fall * 9 + p->r * 6);
+            q = s;
+            for (int h = 0; h < 2; h++) {
+                q.hand[h][0] = 0.80f + 0.08f * w, q.hand[h][1] = -0.05f + 0.25f * (h ? w : -w), q.hand[h][2] = 0.34f, q.palm[h][0] = 0, q.palm[h][1] = -1, q.palm[h][2] = 0.3f, q.out[h] = 0.8f;
+                for (int c = 0; c < 4; c++)
+                    q.curl[h][c] = 0.2f;
+            }
+            q.lean = -0.20f, q.bend = -0.16f, q.nod = 0.34f, q.twist = 0.30f * (p->r - 0.5f), q.up[0] = q.up[1] = 0, q.root[1] = -0.09f, q.root[2] = -0.06f;
+            q.step[p->r > 0.5f][1] = -0.34f, q.step[p->r <= 0.5f][1] = 0.14f, q.hop = 0;
+            pit_arms(&q), pit_mix(&s, &q, k);
+        }
+        stance_pose(&joints_of[p->woman], &s, pal, C.hand[into][S_PIT + i]);
+        for (int j = 0; j < PBONES * 12 && p->own > 0.001f; j++)
+            pal[j] += (as[j] - pal[j]) * p->own;
+    }
+    C.pits[into] = n;
+}
+
 static void poses_make(const CrowdLook * look, int into)
 {
     const double beat = look->beat;
@@ -2133,6 +2254,7 @@ static void poses_make(const CrowdLook * look, int into)
     }
     if (look->surfer)
         surf_poses(look, into);
+    pit_poses(look, into);
     danced = beat, dance_mood = look->mood, dancing = true;
 }
 
@@ -2336,17 +2458,21 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
         memcpy(o, who[i]->guest, sizeof(Guest));
         if (who[i] == up)
             continue;
+        const int row = who[i]->pit && who[i]->pit <= C.pits[C.shown] ? S_PIT + who[i]->pit - 1 : who[i]->pose;        // (not made yet, the first picture of it: as they stood)
+        o->as[1] = (float)row;
         if (up && lifters < LIFTERS) {
             const float dx = o->at[0] - up->p[0], dz = o->at[2] - up->p[2], d = sqrtf(dx * dx * 1.4f + dz * dz * 0.6f);
             float k = (1.55f - d) / 0.75f * fminf(1, look->surf * 1.5f);
             if (k > 0.01f && fabsf(up->p[1] - o->at[1]) < 3) {
                 k = k > 1 ? 1 : k * k * (3 - 2 * k);
-                const float * a = C.pal[C.shown][who[i]->pose], * b = C.pal[C.shown][S_CARRY + who[i]->woman];
+                const float * a = C.pal[C.shown][row], * b = C.pal[C.shown][S_CARRY + who[i]->woman];
                 for (int j = 0; j < PBONES * 12; j++)
                     lifting[lifters][j] = a[j] + (b[j] - a[j]) * k;
-                o->as[1] = (float)(SLOTS + lifters++);
+                o->as[1] = (float)(POSES + lifters++);
             }
         }
+        if (who[i]->pit)
+            continue;                   // (they've somewhere else to look)
         float a = atan2f(o->at[0] - star[0], o->at[2] - star[1]) - o->at[3];
         a -= 6.2831853f * floorf(a / 6.2831853f + 0.5f);
         o->at[3] += (a > 1 ? 1 : a < -1 ? -1 : a) * (0.35f + 0.45f * o->as[3]);
@@ -2378,8 +2504,10 @@ void crowd3d_draw(const float mv[16], const float eye[3], const CrowdOne * const
     glActiveTexture_(G_TEX0 + 1);
     glBindTexture(GL_TEXTURE_2D, C.bones[C.at]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, PBONES * 3, SLOTS, GL_RGBA, GL_FLOAT, C.pal[C.shown]);
+    if (C.pits[C.shown])
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, S_PIT, PBONES * 3, C.pits[C.shown], GL_RGBA, GL_FLOAT, C.pal[C.shown][S_PIT]);
     if (lifters)
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, SLOTS, PBONES * 3, lifters, GL_RGBA, GL_FLOAT, lifting);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, POSES, PBONES * 3, lifters, GL_RGBA, GL_FLOAT, lifting);
     glActiveTexture_(G_TEX0);
     glBindTexture(G_LAYERS, C.pics);
     glDisable(GL_BLEND);

@@ -362,6 +362,20 @@ struct Band3D {
     bool mic_in_stand;          // (this pose: the mic in its clip, staying with the stand)
     float stand_pin[3];         // where its base stands
     int stand_held;             // frames on end it's been held by the pole
+    struct {                    // who has the mic (mic_hold): a hand or the stand's clip, how it lies there, and who had it just before
+        int of, was;
+        float rel[12], rel_was[12], ease, wait;
+        bool any;
+        double t;
+    } mh;
+    struct {                    // and where it stands by itself (stand_rest)
+        bool foot_ok, any;
+        float foot[3], tall;    // the middle of its foot as it's modelled, at the floor; how tall it is to its clip
+        float off;              // how much of it's by itself: 0 as the move has it, 1 standing where it was left
+        float at[4][12];        // so: the foot, the pole, the clip and a mic left in it
+        bool with_mic;
+        double t;
+    } sr;
     bool still[256];            // bones that never move in the main loop's frames (the mic stand): kept out of that
     double prev_t;
     int jaw, njaw;              // the jaw (the singer's mouth): its bone, the bones it carries, its joint and axis at rest
@@ -7504,9 +7518,213 @@ static void shoulder_twist(Band3D * m, float (*M)[12], double stamp)
 }
 
 static bool foot_prop(const Band3D * m, int b);
+static void mul34(const float A[12], const float B[12], float o[12])
+{
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 4; c++)
+            o[r * 4 + c] = A[r * 4] * B[c] + A[r * 4 + 1] * B[4 + c] + A[r * 4 + 2] * B[8 + c] + (c == 3 ? A[r * 4 + 3] : 0);
+}
+
+// The mic is somebody's: a hand's, or the stand's. One pose mixed into another had it in the hand here and in its clip there, and on the way it flew across in between, over a metre of air in a second and a half; from hand
+// to hand too. It stays with who has it till the next one's right by it, or the picture cuts; a hand that's to sing with it has it at once
+static void mic_hold(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_MICFLIES") != NULL;           // tests: as the mixed pose has it
+    if (off)
+        return;
+#endif
+    if (m->nbones < 126 || !m->bcen_ok || !strstr(m->name, "vocal") || !acc_ok(m, 124) || !acc_ok(m, 125) || !acc_ok(m, 10) || !acc_ok(m, 14))
+        return;
+    static const int bone[3] = {10, 14, 124};
+    static const float there[3] = {0.118f, 0.118f, 0.13f};          // (how far its middle is from a palm's, or the clip's, when it's in it)
+    float mic[3], far_[3];
+    xf(M[125], m->bcen[125], mic);
+    if (!isfinite(mic[0] + mic[1] + mic[2]))
+        return;
+    int near_ = 0;
+    for (int i = 0; i < 3; i++) {
+        float p[3];
+        xf(M[bone[i]], m->bcen[bone[i]], p);
+        far_[i] = sqrtf((p[0] - mic[0]) * (p[0] - mic[0]) + (p[1] - mic[1]) * (p[1] - mic[1]) + (p[2] - mic[2]) * (p[2] - mic[2])) / there[i];
+        near_ = far_[i] < far_[near_] ? i : near_;
+    }
+    const double dt = d->stamp - m->mh.t;
+    m->mh.t = d->stamp;
+    float rel[12];
+    if (!m->mh.any || dt < 0 || dt > 0.5) {
+        m->mh.any = far_[near_] < 1.6f && rel34(M[bone[near_]], M[125], m->mh.rel);
+        m->mh.of = near_, m->mh.ease = m->mh.wait = 0;
+        return;
+    }
+    const int of = m->mh.of;
+#ifndef __vita__
+    if (getenv("GHV_FLOATLOG"))
+        fprintf(stderr, "owner %.3f of %d far %.2f %.2f %.2f wait %.2f ease %.2f off %.2f\n", d->stamp, of, far_[0], far_[1], far_[2], m->mh.wait, m->mh.ease, m->sr.off);
+#endif
+    if (far_[of] < 1 && (near_ == of || far_[near_] > 0.55f * far_[of])) {
+        if (far_[of] < 0.72f && rel34(M[bone[of]], M[125], rel))
+            memcpy(m->mh.rel, rel, sizeof(rel));        // (it's theirs, as the pose has it; not as it's on its way out of there)
+        m->mh.wait = 0;
+    } else {
+        float stay[12], c[3];
+        mul34(M[bone[of]], m->mh.rel, stay);
+        xf(stay, m->bcen[125], c);
+        const float gap = sqrtf((c[0] - mic[0]) * (c[0] - mic[0]) + (c[1] - mic[1]) * (c[1] - mic[1]) + (c[2] - mic[2]) * (c[2] - mic[2]));
+        m->mh.wait = far_[near_] < 1 && near_ != of ? m->mh.wait + (float)dt : 0;
+        if (m->mh.wait > 0 && (gap < 0.30f || d->fresh || d->cut || m->mh.wait > (near_ == 2 ? 2.5f : 0.10f)) && rel34(M[bone[near_]], M[125], rel)) {
+            m->mh.was = of, memcpy(m->mh.rel_was, m->mh.rel, sizeof(rel)), m->mh.ease = gap < 0.30f && !d->fresh ? 1 : 0;
+            m->mh.of = near_, memcpy(m->mh.rel, rel, sizeof(rel)), m->mh.wait = 0;
+        } else
+            memcpy(M[125], stay, sizeof(stay));
+    }
+    if (m->mh.ease > 0) {
+        // (handed over: a seventh of a second)
+        float had[12];
+        m->mh.ease = fmaxf(0, m->mh.ease - (float)dt / 0.14f);
+        const float k = m->mh.ease * m->mh.ease * (3 - 2 * m->mh.ease);
+        mul34(M[bone[m->mh.was]], m->mh.rel_was, had);
+        for (int i = 0; i < 12; i++)
+            M[125][i] += (had[i] - M[125][i]) * k;
+    }
+}
+
+// The mic stand by itself. A singer's performance has the stand as the one it was filmed with had it, swayed and leaned and carried with a hand on it - and it went on so when another move had taken them across the stage with
+// the mic: an empty stand rocking 31 degrees over and sliding about with nobody near ("singer floating mic and stand issue" - Davi). With no hand on it and nobody singing at it, it stands: upright, its foot on the
+// boards, where it was let go of. A hand coming back to it has it again
+static void stand_rest(Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+#ifndef __vita__
+    static int off = -1;
+    if (off < 0)
+        off = getenv("GHV_STANDGHOST") != NULL;         // tests: as the move has it, whoever's there
+    if (off)
+        return;
+#endif
+    if (m->nbones < 126 || !m->bcen_ok || !strstr(m->name, "vocal") || !acc_ok(m, 122) || !acc_ok(m, 124) || !acc_ok(m, 125))
+        return;
+    if (!m->sr.foot_ok) {
+        // its foot: the lowest of it, as it's modelled (upright)
+        const B3Mesh * me = &m->lod[0];
+        float low = 1e9f, sum[3] = {0, 0, 0};
+        for (int pass = 0; pass < 2; pass++)
+            for (int pi = 0; pi < me->nparts; pi++)
+                for (int i = 0; i < me->parts[pi].vc; i++) {
+                    const B3Vert * v = &me->parts[pi].v[i];
+                    if (ROUND_IN(&me->parts[pi], i) || v->j[0] != 122)
+                        continue;
+                    if (!pass)
+                        low = fminf(low, v->p[1]);
+                    else if (v->p[1] < low + 0.06f)
+                        sum[0] += v->p[0], sum[1] += 1, sum[2] += v->p[2];
+                }
+        if (low > 1e8f || sum[1] < 1)
+            return;
+        m->sr.foot[0] = sum[0] / sum[1], m->sr.foot[1] = low, m->sr.foot[2] = sum[2] / sum[1];
+        m->sr.tall = m->bcen[124][1] - low;
+        m->sr.foot_ok = true;
+    }
+    float foot[3], clip[3], mic[3], hand[2][3];
+    xf(M[122], m->sr.foot, foot), xf(M[124], m->bcen[124], clip), xf(M[125], m->bcen[125], mic);
+    xf(M[10], m->bcen[10], hand[0]), xf(M[14], m->bcen[14], hand[1]);
+    float ax[3] = {clip[0] - foot[0], clip[1] - foot[1], clip[2] - foot[2]}, e = 0, near_ = 9;
+    const float l2 = ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2];
+    if (!isfinite(l2) || l2 < 0.2f * 0.2f)
+        return;
+    for (int c = 0; c < 3; c++)
+        e += (mic[c] - clip[c]) * (mic[c] - clip[c]);
+    const bool in_it = e < 0.13f * 0.13f;
+    for (int h = 0; h < 2; h++) {
+        float v[3] = {hand[h][0] - foot[0], hand[h][1] - foot[1], hand[h][2] - foot[2]}, k = (v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) / l2, q = 0;
+        k = k < 0 ? 0 : k > 1.2f ? 1.2f : k;            // (a hand on the mic in its clip is over the pole's end)
+        for (int c = 0; c < 3; c++)
+            q += (v[c] - ax[c] * k) * (v[c] - ax[c] * k);
+        near_ = fminf(near_, sqrtf(q));
+    }
+    // somebody's: a hand on the pole, or a mouth at the mic that's in it
+    float want = smooth01(near_, 0.15f, 0.36f);
+    if (in_it) {
+        float q = 0;
+        const float h[3] = {M[6][0] * m->bcen[6][0] + M[6][1] * m->bcen[6][1] + M[6][2] * m->bcen[6][2] + M[6][3], M[6][4] * m->bcen[6][0] + M[6][5] * m->bcen[6][1] + M[6][6] * m->bcen[6][2] + M[6][7],
+                            M[6][8] * m->bcen[6][0] + M[6][9] * m->bcen[6][1] + M[6][10] * m->bcen[6][2] + M[6][11]};
+        for (int c = 0; c < 3; c++)
+            q += (mic[c] - h[c]) * (mic[c] - h[c]);
+        want = fminf(want, smooth01(sqrtf(q), 0.34f, 0.60f));
+    }
+    const double dt = d->stamp - m->sr.t;
+    const bool anew = !m->sr.any || dt < 0 || dt > 0.5;
+    m->sr.t = d->stamp;
+    // While it's theirs: how it would stand if it were let go of now, its pole straight up over its foot
+    // (and at a cut, with nobody at it: as the move has it by now, so that they come back to it where they'll take it)
+    if (!anew && m->sr.with_mic != in_it && m->sr.off >= 0.02f) {
+        // (the mic back in it, or out of it: it stands where it stood)
+        float rel[12];
+        if (in_it && rel34(M[124], M[125], rel))
+            mul34(m->sr.at[2], rel, m->sr.at[3]);
+        m->sr.with_mic = in_it;
+    }
+    if (anew || (m->sr.off < 0.02f && want < 0.98f) || (d->cut && want > 0.98f && m->sr.off > 0.98f)) {
+        static const float up[3] = {0, 1, 0};
+        float R[9];
+        turn_between(ax, up, R);
+        for (int b = 0; b < 4; b++) {
+            const float * a = M[122 + b];
+            float * o = m->sr.at[b];
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 4; c++)
+                    o[r * 4 + c] = R[r * 3] * (a[c] - (c == 3 ? foot[0] : 0)) + R[r * 3 + 1] * (a[4 + c] - (c == 3 ? foot[1] : 0)) + R[r * 3 + 2] * (a[8 + c] - (c == 3 ? foot[2] : 0));
+                o[r * 4 + 3] += r == 1 ? 0 : foot[r];       // (and its foot on the floor)
+            }
+        }
+        m->sr.any = true, m->sr.with_mic = in_it;
+    }
+    if (anew)
+        m->sr.off = want;
+    else {
+        // (a third of a second to settle, or to be taken up again)
+        const float step = (float)dt / (want > m->sr.off ? 0.32f : 0.22f);
+        m->sr.off += want - m->sr.off > step ? step : want - m->sr.off < -step ? -step : want - m->sr.off;
+    }
+    const float k = m->sr.off * m->sr.off * (3 - 2 * m->sr.off);
+    if (k < 0.002f)
+        return;
+    for (int b = 0; b < (in_it ? 4 : 3); b++)
+        for (int i = 0; i < 12; i++)
+            M[122 + b][i] += (m->sr.at[b][i] - M[122 + b][i]) * k;
+}
+
 #ifndef __vita__
 // tests (GHV_POSEDUMP=file): every pose as it's drawn, for the kit's own eyes (arms.py: which arm's inside which body). A record:
 // the model's name (32 bytes), its time (double), bones, what it is (1 a move of its own, 2 the kit's hands), the matrices
+// tests (GHV_FLOATLOG): a singer's mic and stand as they're drawn: how far the mic is from the nearer hand and from its clip, where the stand's foot is and how far it leans, how far the nearer hand is from the pole
+static void float_log(const Band3D * m, const Band3DDraw * d, float (*M)[12])
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("GHV_FLOATLOG") != NULL;
+    if (!on || !strstr(m->name, "vocal") || m->nbones < 126 || !m->bcen_ok)
+        return;
+    float p[5][3];
+    static const int b[5] = {125, 124, 122, 10, 14};
+    for (int i = 0; i < 5; i++)
+        xf(M[b[i]], m->bcen[b[i]], p[i]);
+    #define FAR(a, c) sqrtf((p[a][0] - p[c][0]) * (p[a][0] - p[c][0]) + (p[a][1] - p[c][1]) * (p[a][1] - p[c][1]) + (p[a][2] - p[c][2]) * (p[a][2] - p[c][2]))
+    const float hand = fminf(FAR(0, 3), FAR(0, 4)), clip = FAR(0, 1);
+    float ax[3] = {p[1][0] - p[2][0], p[1][1] - p[2][1], p[1][2] - p[2][2]}, l = sqrtf(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]), pole = 9;
+    for (int h = 3; h < 5; h++) {
+        float v[3] = {p[h][0] - p[2][0], p[h][1] - p[2][1], p[h][2] - p[2][2]}, k = (v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2]) / (l * l > 1e-6f ? l * l : 1), e = 0;
+        k = k < 0 ? 0 : k > 1.15f ? 1.15f : k;
+        for (int c = 0; c < 3; c++)
+            e += (v[c] - ax[c] * k) * (v[c] - ax[c] * k);
+        pole = fminf(pole, sqrtf(e));
+    }
+    fprintf(stderr, "float %.3f %s mic-hand %.3f mic-clip %.3f pole-hand %.3f foot %.3f %.3f %.3f lean %.0f long %.2f acc %d%d%d at %.2f %.2f %.2f\n", d->stamp, m->name, hand, clip, pole, p[2][0], p[2][1], p[2][2],
+            l > 1e-4f ? acosf(fmaxf(-1, fminf(1, ax[1] / l))) * 57.3f : -1, l, acc_ok(m, 125), acc_ok(m, 124), acc_ok(m, 122), p[0][0], p[0][1], p[0][2]);
+    #undef FAR
+}
+
 static void pose_dump(const Band3D * m, const Band3DDraw * d, float (*M)[12])
 {
     static FILE * f;
@@ -10752,6 +10970,11 @@ static void pose_model_inner(Band3D * m, const Band3DDraw * d, int buf, Scratch 
 #ifndef __vita__
     strap_hang(m, (const float (*)[12])M, d->stamp);
     strings_ring(m, d);
+#endif
+    mic_hold(m, d, M);
+    stand_rest(m, d, M);
+#ifndef __vita__
+    float_log(m, d, M);
 #endif
 #ifndef __vita__
     pose_dump(m, d, M);

@@ -191,6 +191,10 @@ void game_playing(int * part, int * diff);
 int game_battle_state(void);
 void game_restart(void);
 void game_stop(void);
+bool game_after(bool lost);             // the song's over: whether its stage goes on behind the results (game_after_draw, in place of a menu's ground, till game_stop)
+bool game_after_on(void);
+bool game_after_soon(void);            // it's over, and there's that to come
+void game_after_draw(void);
 Result game_result(void);
 // test builds: the bot plays every note on time
 void game_set_autoplay(bool on);

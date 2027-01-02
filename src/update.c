@@ -985,7 +985,7 @@ void update_boot(void)
             remove(res);
             line[strcspn(line, "\r\n")] = 0;
             if (!strncmp(line, "ok", 2))
-                snprintf(news, sizeof(news), "Guitar Hero: Stage Dive updated to build %d", GHV_BUILD);
+                snprintf(news, sizeof(news), "Stage Dive updated to build %d", GHV_BUILD);
             else
                 snprintf(news, sizeof(news), "Stage Dive update didn't go in: %s", line);
         }
@@ -1021,7 +1021,7 @@ void update_boot(void)
         remove(path);
         line[strcspn(line, "\r\n")] = 0;
         if (!strncmp(line, "ok", 2)) {
-            snprintf(news, sizeof(news), "Guitar Hero: Stage Dive updated to build %d", GHV_BUILD);
+            snprintf(news, sizeof(news), "Stage Dive updated to build %d", GHV_BUILD);
             // in and started: the files it replaced and the staging folder go (an update of the art left a hundred
             // MB of the old ones on the card till the next update)
             char dir[300], old[300];

@@ -1217,6 +1217,7 @@ void config_defaults(void)
     cfg.rival = 1;     // notes facing you: they read better than lying on the neck
     cfg.note_size = 2;          // big: a phone's and a Vita's screen are small
     cfg.touch_frets = 1;        // two hands, as the keyboard's A S | J K L
+    cfg.sp_refill = true;       // (only the first three games and Rocks the 80s don't fill it while it's on; World Tour and all after it do. Davi: "its changed in other games")
     cfg.ui_style = 2;           // the new menus are the default (the user, 2026-12-19: "make this menu the new default")
     cfg.band_pictures = false;  // the band in 3D, as World Tour's (the user, 2026-11-27: the flat pictures aren't it)
     cfg.last_diff = DIFF_MEDIUM;
@@ -1283,6 +1284,8 @@ void config_load(void)
             cfg.no_ghost = n != 0;
         else if (strcmp(k, "light_fx") == 0)
             cfg.light_fx = n != 0;
+        else if (strcmp(k, "cut_style") == 0)
+            cfg.cut_style = n == 1;
         else if (strcmp(k, "still_camera") == 0)
             cfg.still_camera = n != 0;
         else if (strcmp(k, "frame_rate") == 0)
@@ -1364,6 +1367,8 @@ void config_load(void)
             cfg.cup_skin = n ? 1 : 0;
         else if (strcmp(k, "no_lyrics") == 0)
             cfg.no_lyrics = n != 0;
+        else if (strcmp(k, "sp_refill") == 0)
+            cfg.sp_refill = n != 0;
         else if (strcmp(k, "spam_help") == 0)
             cfg.spam_help = n != 0;
         else if (strcmp(k, "auto_repress") == 0)
@@ -1596,6 +1601,7 @@ static void config_save_now(void)
             cfg.speed, cfg.highway, cfg.offset_ms, cfg.layout, cfg.tilt, cfg.nofail, cfg.music_vol, cfg.sfx_vol,
             cfg.crowd_vol, cfg.lefty, cfg.show_fps, cfg.last_part, cfg.last_diff, cfg.sort, cfg.last_song, cfg.venue, cfg.no_band, cfg.sing_along, cfg.drum_layout, cfg.drum_hits);
     fprintf(f, "spam_help = %d\n", cfg.spam_help);
+    fprintf(f, "sp_refill = %d\n", cfg.sp_refill);
     fprintf(f, "board_look = 1\nno_lyrics = %d\nauto_repress = %d\nflat_notes = %d\nno_wobble = %d\nfire = %d\nnote_size = %d\nno_crowd = %d\nno_vignette = %d\nno_menu_music = %d\nsing_diff = %d\n",
             cfg.no_lyrics, cfg.auto_repress, cfg.flat_notes, cfg.no_wobble, cfg.fire, cfg.note_size, cfg.no_crowd, cfg.no_vignette, cfg.no_menu_music, cfg.sing_diff);
     fprintf(f, "band_pictures = %d\npics2 = 1\npics3 = 1\npics4 = 1\nhw_axel = 1\nhw_own = 1\n", cfg.band_pictures);
@@ -1625,6 +1631,7 @@ static void config_save_now(void)
             cfg.no_count_in, cfg.stage_screens, cfg.no_progress, cfg.cup_skin);
     fprintf(f, "no_ghost = %d\nnotes_look = 1\nrival = %d\nhit_window = %d\nwindow_gh3 = 1\nlight_fx = %d\nmetronome = %d\nsong_speed = %d\nspeed_set = 1\nspeed_gh3 = 1\n", cfg.no_ghost, cfg.rival, cfg.hit_window,
             cfg.light_fx, cfg.metronome, song_speed_mine ? song_speed_mine : cfg.song_speed);
+    fprintf(f, "cut_style = %d\n", cfg.cut_style);
     fprintf(f, "still_camera = %d\nframe_rate = %d\nfps_cap = %d\nvsync = %d\nrender_scale = %d\n", cfg.still_camera, cfg.frame_rate, cfg.fps_cap, cfg.vsync ? 1 : 0, cfg.render_scale);
     fprintf(f, "taps = %d\n", cfg.taps);
     fprintf(f, "arcade = %d\n", cfg.arcade);

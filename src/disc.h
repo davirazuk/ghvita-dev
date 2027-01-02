@@ -70,6 +70,16 @@ typedef struct {
     int32_t len_ms, beat_ms, phase;
 } DiscMoment;
 int disc_moments(int role, DiscMoment * out, int max);
+// how World Tour's band wins and loses (moves/ends.txt): kind 'W' won, 'L' lost, 'I' coming on; scene 0: one alone, else which of those made by all four together (a lost one from 10 on: 10 + the role whose fault it was)
+typedef struct {
+    uint32_t key;
+    char name[48], kind;
+    int scene;
+    int32_t len_ms;
+} DiscEnd;
+int disc_ends(int role, DiscEnd * out, int max);
+bool disc_ends_there(void);                 // this import has them
+bool disc_ends_import(const char * iso, void (*progress)(float done, const char * what));      // those alone, from the same disc, into an import made before they were taken
 // one of those captures by itself, as joints (the crowd's moves are made of them): see disc_band.inc
 enum { MJ_PELVIS, MJ_BACK, MJ_CHEST, MJ_HEAD, MJ_SHOULDER, MJ_ELBOW = MJ_SHOULDER + 2, MJ_WRIST = MJ_ELBOW + 2, MJ_HIP = MJ_WRIST + 2, MJ_KNEE = MJ_HIP + 2, MJ_ANKLE = MJ_KNEE + 2,
        MJ_TOE = MJ_ANKLE + 2, MJ_COUNT = MJ_TOE + 2 };       // (two of the last seven: the left, the right)
@@ -94,6 +104,8 @@ typedef struct {
 DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, int n);
 void disc_perf_quick(DiscDrum * dd, float in);          // each of them there in that long
 void disc_perf_from(DiscDrum * dd, float s);
+void disc_perf_cut(DiscDrum * dd, double t, bool stop);     // none of theirs from t on
+DiscDrum * disc_end_open(const char * rocker, uint32_t key, double at);     // a drummer at one of disc_ends'
 bool disc_perf_more(DiscDrum * dd, const DiscPlan * p, float in);        // one more after them: a song's ending
 void disc_perf_stand(DiscDrum * dd);    // a singer's moments brought to the stand their performance (below) is at
 // What a singer (role 1), a guitarist (2) or a bassist (3) does all song long: one of World Tour's captures, 55 seconds round, on the song's beat. The one

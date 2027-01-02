@@ -16,6 +16,7 @@
 #include "disc.h"
 #include "plat.h"
 #include "wtcam_table.inc"
+#include "g3cam_table.inc"
 
 enum { CT_STATIC, CT_TWO, CT_HAND, CT_ORBIT, CT_PAN, CT_ZOOM2, CT_QUICK, CT_ORBITMORPH, CT_THREEPOS,
        CT_FOURPOS, CT_STEP, CT_SPLINE, CT_ENCORE };
@@ -363,6 +364,61 @@ static int next_note(int prev, bool in_solo, int busy)
     return 28;
 }
 
+// ---- Guitar Hero 3's way, over the same venue's shots: its kinds of shot, one after another as its songs have them (g3cam_table.inc), each as the camera note of World Tour's that shows the same. Its guitarist is the
+// player here, whatever they play, and now and then whoever's busiest
+static bool g3;
+static int g3_kind;
+
+void wtcam_style(bool gh3)
+{
+    g3 = gh3;
+}
+
+static int g3_pick(const uint8_t * w)
+{
+    unsigned sum = 0;
+    for (int i = 0; i < G3_KINDS; i++)
+        sum += w[i];
+    unsigned r = sum ? rnd() % sum : 0;
+    for (int i = 0; i < G3_KINDS; i++) {
+        if (r < w[i])
+            return i;
+        r -= w[i];
+    }
+    return G3_MID;
+}
+
+static int g3_note(bool in_solo, int busy)
+{
+    static const uint8_t close_[4] = {23, 13, 8, 18}, mid[4] = {24, 14, 9, 19}, solo[4] = {35, 34, 33, 36};
+    g3_kind = in_solo && rndf() < 0.5f ? G3_SOLO : g3_pick(g3_kind < 0 ? g3_first : g3_next[g3_kind]);
+    const int who = busy >= 0 && busy != me && rndf() < 0.38f ? busy : me;
+    const float r = rndf();
+    switch (g3_kind) {
+    case G3_CLOSE: return r < 0.07f ? 3 : r < 0.12f ? 4 : close_[who];          // (and now and then one of World Tour's moments: two of them together, or the whole band)
+    case G3_MID: return r < 0.62f ? mid[who] : 29;
+    case G3_STAGE: return 31;
+    case G3_LONG: return r < 0.55f ? 28 : 30;
+    case G3_ORBIT: return r < 0.6f ? 38 : mid[who];
+    case G3_SOLO: return solo[in_solo ? me : who];
+    case G3_SINGER: return me == 1 ? mid[2] : 14;
+    case G3_SINGCLOSE: return me == 1 ? close_[2] : 13;
+    case G3_DRUMS: return me == 0 ? mid[2] : r < 0.5f ? 24 : 23;
+    case G3_BASS: return me == 3 ? mid[2] : r < 0.5f ? 19 : 18;
+    case G3_ZOOMIN: return 45;
+    case G3_ZOOMOUT: return 46;
+    case G3_DOLLY: return r < 0.5f ? 31 : 29;
+    case G3_SPECIAL: return r < 0.4f ? 40 : r < 0.7f ? 41 : 3;
+    }
+    return 43;
+}
+
+static int32_t g3_length(void)
+{
+    const float u = (rndf() + rndf()) * 0.5f, lo = g3_len[g3_kind][0], mid = g3_len[g3_kind][1], hi = g3_len[g3_kind][2];
+    return (int32_t)(u < 0.5f ? lo + (mid - lo) * u * 2 : mid + (hi - mid) * (u - 0.5f) * 2);
+}
+
 static int32_t len_for(int note)
 {
     int i = note_index(note);
@@ -422,6 +478,56 @@ static int ending_cuts(Cut * to, int32_t t, int32_t rings_till, int32_t end)
     return n;
 }
 
+// The song's over at t (seconds), won or lost, and the stage goes on for as long as the results are looked at: nothing that was still to come, but the venue's own shots for it, and then one of the band after another.
+// first: how long the one that's on stays
+void wtcam_over(double t, bool lost, double first)
+{
+    if (!W.nshot || !cuts)
+        return;
+    int32_t at = (int32_t)((t + first) * 1000);
+    while (ncuts > 1 && cuts[ncuts - 1].start_ms >= at)
+        ncuts--;
+    enum { MANY = 60 };
+    if (ncuts + MANY > cuts_cap) {
+        Cut * c = realloc(cuts, (size_t)(ncuts + MANY) * sizeof(Cut));
+        if (!c)
+            return;
+        cuts = c, cuts_cap = ncuts + MANY;
+    }
+    if (ncuts)
+        cuts[ncuts - 1].len_ms = at - cuts[ncuts - 1].start_ms;
+    // (whoever it's about first, from the front; then the others and the whole of it)
+    static const uint8_t whose[4][2] = {{24, 23}, {14, 13}, {9, 8}, {19, 18}};
+    uint32_t type = 0, name = 0;
+    for (int i = 0; i < MANY; i++) {
+        int s = -1, note = 0;
+        // (World Tour's shots for a win are from behind them, out over its crowd: one of those, and then the band's faces)
+        if (i == 0)
+            s = pick_from(lost ? "lose" : "win");
+        if (s < 0) {
+            note = i % 5 == 1 ? whose[me][0] : i % 5 == 3 ? 29 : i % 5 == 0 ? 31 : whose[rnd() & 3][rnd() & 1];
+            s = pick_shot(note, type, name);
+        }
+        if (s < 0)
+            s = pick_shot(note = 29, 0, 0);
+        if (s < 0)
+            break;
+        const int32_t len = i == 0 ? 3000 : 4200 + (int32_t)(rndf() * 2600);
+        type = type_of(s), name = name_of(s);
+#ifndef __vita__
+        if (getenv("GHV_CAMLOG")) {
+            int arr = -1;
+            for (int q = 0; q < W.narr; q++)
+                if (s < OWN_BASE && s >= W.first[q] && s < W.first[q] + W.count[q])
+                    arr = q;
+            plat_log("wtover %6d note %2d shot %2d in %s", at, note, s, arr >= 0 ? W.sfx[arr] : s >= OWN_BASE ? "ours" : "?");
+        }
+#endif
+        cuts[ncuts++] = (Cut){at, i == MANY - 1 ? 1 << 28 : len, (int16_t)s, (uint8_t)note, 1};
+        at += len;
+    }
+}
+
 void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos, double intro_end, double last_note, double rings_till,
                 int player)
 {
@@ -451,6 +557,7 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
     }
     int note = -1;
     uint32_t last_type = 0, last_name = 0;
+    g3_kind = -1;
     while (t < end && ncuts < cap) {
         if (last > 0 && t >= last + 500) {
             // the song's over: the venue's win shots, held to the end
@@ -462,8 +569,16 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
         if (getenv("GHV_NOCAMBUSY"))
             bz = -1;                    // tests: World Tour's chain alone
 #endif
-        note = next_note(note, in_ranges(solos, nsolos, t), bz);
-        int32_t len = len_for(note), stop = on_beat(c, t + len);
+#ifndef __vita__
+        static int forced = -1;
+        if (forced < 0)
+            forced = getenv("GHV_WTNOTE") != NULL;
+#else
+        enum { forced = 0 };
+#endif
+        const bool as_g3 = g3 && !follow && !forced;
+        note = as_g3 ? g3_note(in_ranges(solos, nsolos, t), bz) : next_note(note, in_ranges(solos, nsolos, t), bz);
+        int32_t len = as_g3 ? g3_length() : len_for(note), stop = on_beat(c, t + len);
         if (stop - t < 700)
             stop = on_beat(c, t + len + 500);
         if (stop - t < 700)
@@ -552,6 +667,12 @@ void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double la
     plat_log("wtcam: the song's own %d cuts", ncuts);
 }
 
+// who's alone in a camera note's shot, near enough to fill it (-1: there are several, or it's far off)
+static int shot_member(int note)
+{
+    return note == 33 || note == 38 ? me : note == 34 ? 1 : note == 35 ? 0 : note == 36 ? 3 : note_member(note);
+}
+
 // a wide shot for a cut (Star Power's: the whole place is doing something), another than the one before it
 static void go_wide(int k)
 {
@@ -568,7 +689,7 @@ static void go_wide(int k)
 // Somebody (who: a member; -1 nobody in particular; -2: everybody, to be seen from far off) is about to do something else, some time from t0 to t1: the picture cuts then. In one shot they're seen to melt from the one thing into
 // the other ("the singer just teleports to the next animation" - the user); across a cut nobody sees it. A cut that's there already does, else the nearest is brought to it, or the shot that's
 // on is cut in two, its second half somebody's who shows it. (Not in the song's opening shot, nor its last.) When it cuts, seconds; -1: it doesn't
-double wtcam_want(double t0, double t1, int who)
+double wtcam_want(double t0, double t1, int who, int of)
 {
     enum { NEAR = 1300, SHORT = 1000 };
     const int32_t a = (int32_t)(t0 * 1000), b = (int32_t)(t1 * 1000);
@@ -587,6 +708,12 @@ double wtcam_want(double t0, double t1, int who)
         return cuts[n].start_ms / 1000.0;
     }
     const int32_t before = a - cuts[i].start_ms, after = cuts[n].start_ms - b;
+    // (Guitar Hero 3's way, in a shot of one of them alone: what somebody else does isn't in it. Cut for that too, its long shots were halved: 99 cuts in a song that has 56)
+    if (g3 && of >= 0) {
+        const int shown = shot_member(cuts[i].note);
+        if (shown >= 0 && shown != of)
+            return -1;
+    }
     int k = -1;
     int32_t at = 0;
     if (i > 0 && !cuts[i].held && cuts[i].start_ms > seen_ms && before <= NEAR && before <= after && a - cuts[i - 1].start_ms >= SHORT && cuts[n].start_ms - a >= SHORT)
@@ -613,8 +740,8 @@ double wtcam_want(double t0, double t1, int who)
         cuts = c, cuts_cap += 64;
     }
     // (their whole self more often than their face: they're about to do something)
-    static const uint8_t of[4][4] = {{24, 23, 24, 29}, {14, 13, 14, 29}, {9, 8, 9, 29}, {19, 18, 19, 29}}, all[4] = {29, 28, 31, 30};
-    int note = who >= 0 ? of[who & 3][rnd() & 3] : all[rnd() & 3], s = pick_shot(note, type_of(cuts[i].shot), name_of(cuts[i].shot));
+    static const uint8_t theirs[4][4] = {{24, 23, 24, 29}, {14, 13, 14, 29}, {9, 8, 9, 29}, {19, 18, 19, 29}}, all[4] = {29, 28, 31, 30};
+    int note = who >= 0 ? theirs[who & 3][rnd() & 3] : all[rnd() & 3], s = pick_shot(note, type_of(cuts[i].shot), name_of(cuts[i].shot));
     if (s < 0 || s == cuts[i].shot)
         note = 28, s = pick_shot(note, type_of(cuts[i].shot), name_of(cuts[i].shot));
     if (s < 0 || s == cuts[i].shot)

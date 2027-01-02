@@ -13,10 +13,25 @@ typedef struct CrowdOne_ {
     uint8_t ride;               // the boat they're on (venue3d_afloat; 0 none)
     uint8_t body, pose;         // (crowd3d_meet's)
     uint8_t way;                // which of the ways of moving is theirs, and one (crowd3d_deal; 0: by chance)
+    uint8_t pit;                // in a pit, or round one: which of CrowdLook's, and one (0: no). Theirs isn't to turn to whoever's singing
     uint32_t guest[12];
 } CrowdOne;
 
-enum { CROWD_BEAMS = 6 };
+enum { CROWD_BEAMS = 6, CROWD_PIT = 96 };
+
+// Somebody in a pit, or stepping back from one (wtcrowd.c works out where they go): what their body's doing, each their own
+typedef struct {
+    float speed, phase;         // how fast they're going (m/s), and where in their stride: 0..1, two steps of it
+    float tip;                  // leaning into a turn, to their right
+    float mosh;                 // bouncing on the spot with their elbows out (0..1)
+    float shove, fall;          // both hands at somebody: how far through it they are (0 no .. 1 done); thrown back by one: 1 just now .. 0 over it
+    float own;                  // as they'd stand in any case: 1 all of it
+    float r;                    // a number of theirs, 0..1
+    uint8_t as;                 // whose way of standing that is (their own pose)
+    bool woman;
+} CrowdPit;
+// metres in a stride of two steps, at that speed: what their feet are posed by, and how far on they are in it
+#define PIT_STRIDE(v) (0.85f + 0.38f * (v))
 
 typedef struct {
     double beat;
@@ -41,6 +56,8 @@ typedef struct {
     float guard[3];             // the chest of whoever the shot is on: nobody's head or hands stand before it
     const struct CrowdOne_ * surfer;    // who's being carried over their heads (wtcrowd.c; NULL: nobody), and how far on their back they are (0..1)
     float surf;
+    CrowdPit pit[CROWD_PIT];
+    int pits;
 } CrowdLook;
 
 void crowd3d_deal(CrowdOne * who, int n);       // all of a floor: how each moves and who each is, so that nobody's beside their own double

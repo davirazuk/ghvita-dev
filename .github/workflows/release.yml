@@ -267,6 +267,7 @@ jobs:
         continue-on-error: true       # (a slow mirror or a kit hiccup must not take the release down; the console
                                       #  can still be updated from the PC until the next release)
         run: |
+          . "$GITHUB_WORKSPACE/tools/gh_again.sh"
           set -e
           sudo apt-get install -y -qq bubblewrap llvm python3-numpy python3-pil >/dev/null      # (llvm: llvm-objdump, which looks the program over)
           export GHV_PS5_KIT=$RUNNER_TEMP/ps5-kit
@@ -297,6 +298,7 @@ jobs:
 
       - name: The other devices' builds on this release too (the phone's APK, Windows' zip, the Linux AppImage, the updater VPK)
         run: |
+          . "$GITHUB_WORKSPACE/tools/gh_again.sh"
           tag=$(gh release list --limit 60 --exclude-drafts --json tagName -q '[.[].tagName | select(test("^v[0-9]+$"))] | sort_by(.[1:] | tonumber) | last')
           mkdir -p /tmp/others
           # the Vita updater VPK (built by release.py but not uploaded)

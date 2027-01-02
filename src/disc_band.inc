@@ -4040,6 +4040,104 @@ static void rig_write(const char * dir, const char * name, const BSke * s, const
         remove(path);
 }
 
+// ---- how a song is won and lost. World Tour filmed its musicians at both, and nothing of it was ever taken: a hundred and eighty ways to celebrate (a kick, kung fu, Elvis, a robot, a dive off the stage) and over
+// a hundred to lose (depressed, a tantrum, a kick at the amps, walking off), by each of the four, and some of all four together - among them one for each of them being the one it was lost by, the others
+// turning on them. Each a small file of its own on the disc. In a folder of their own with the player's data, moves/, whoever the band is from (a phone's or a Vita's comes with the game, and can have these on top),
+// cut to 60 frames a second as the songs' clips are, and listed in ends.txt there:
+//   <kind: W won, L lost, I coming on> <scene: 0 one alone; else which, its four made together> <role> <key> <ms> <name>
+static const struct { char kind; uint8_t scene; const char * name; } ends_take[] = {
+    // all four in one
+    {'W', 1, "gsbd_%c_win_crowdhype01"}, {'W', 2, "gsbd_%c_win_elvis01"}, {'W', 3, "gsbd_%c_win_pointing01"},
+    {'L', 1, "gsbd_%c_lose_angryatcrowd01"}, {'L', 2, "gsbd_%c_lose_tantrum01"},
+    {'L', 10, "bdgs_%c_drummer_lose_01"}, {'L', 11, "bdgs_%c_singer_lose_01"}, {'L', 12, "bdgs_%c_guitarist_lose_01"}, {'L', 13, "bdgs_%c_bassist_lose_01"},      // (10 + whose fault it was)
+    {'I', 1, "gsbd_uj_intro01_%c"},
+    // each by themselves
+    {'W', 0, "%c_alla_win_generic"}, {'W', 0, "%c_alla_win_jump"}, {'W', 0, "%c_jeff_win_adjust"}, {'W', 0, "%c_jeff_win_kick"}, {'W', 0, "%c_jeff_win_kungfu"},
+    {'W', 0, "%c_jeff_win_pretentious"}, {'W', 0, "%c_jeff_win_robot"}, {'W', 0, "%c_jeff_win_scary"}, {'W', 0, "%c_jeff_win_stagedive"}, {'W', 0, "%c_jeff_win_waving"},
+    {'W', 0, "%c_kris_win_crowdhype01"}, {'W', 0, "%c_kris_win_elvis"}, {'W', 0, "%c_kris_win_kick"}, {'W', 0, "%c_kris_win_kungfu"}, {'W', 0, "%c_kris_win_pretentious"},
+    {'W', 0, "%c_kris_win_robot"}, {'W', 0, "%c_kris_win_scary"}, {'W', 0, "%c_kris_win_stagedive"}, {'W', 0, "%c_kris_win_waving"}, {'W', 0, "%c_ringers_take02_wins01"}, {'W', 0, "%c_ringers_take03_wins02"},
+    {'L', 0, "%c_jeff_lose_depressed"}, {'L', 0, "%c_jeff_lose_fearful"}, {'L', 0, "%c_jeff_lose_kickinstrument"}, {'L', 0, "%c_jeff_lose_pretentious"}, {'L', 0, "%c_jeff_lose_walkoff"},
+    {'L', 0, "%c_jeff_lose_smash"}, {'L', 0, "%c_kris_lose_angryatcrowd"}, {'L', 0, "%c_kris_lose_depressed"}, {'L', 0, "%c_kris_lose_pretentious"}, {'L', 0, "%c_kris_lose_tantrum"},
+};
+
+static int ends_write(Disc * d, void (*progress)(float done, const char * what))
+{
+    enum { MANY = sizeof(ends_take) / sizeof(ends_take[0]), MAXE = 64 };
+    char path[800], tmp[800], fin[800];
+    snprintf(path, sizeof(path), "%smoves/", plat_data_dir());
+    dl_mkdirs(path);
+    snprintf(tmp, sizeof(tmp), "%smoves/ends.txt.tmp", plat_data_dir()), snprintf(fin, sizeof(fin), "%smoves/ends.txt", plat_data_dir());
+    FILE * f = fopen(tmp, "w");
+    if (!f)
+        return 0;
+    const uint32_t ska = qb(".ska");
+    int made = 0;
+    for (int i = 0; i < MANY; i++)
+        for (int r = 0; r < 4; r++) {
+            if (progress && r == 0)
+                progress((float)i / MANY, "HOW THE BAND WINS AND LOSES");
+            char name[48];
+            snprintf(name, sizeof(name), ends_take[i].name, "dsgb"[r]);
+            snprintf(path, sizeof(path), "DATA/COMPRESSED/PAK/%s.pak.xen", name);
+            uint32_t size = 0;
+            uint8_t * pak = disc_unpacked(d, path, &size);
+            if (!pak)
+                continue;               // (not every one of them was filmed doing every one)
+            static DEntry e[MAXE];
+            const int ne = pak_entries(pak, size, e, MAXE);
+            const DEntry * got = NULL;
+            for (int k = 0; k < ne; k++)
+                if (e[k].type == ska && (!got || e[k].full == qb(name)))
+                    got = &e[k];
+            static BClip c;
+            if (got && clip_parse(got->data, got->size, &c)) {
+                const int nf = clip_frames(&c);
+                char key[80];
+                snprintf(key, sizeof(key), "end_%s", name);
+                const uint32_t kk = qb(key);
+                snprintf(path, sizeof(path), "%smoves/%08x.bka", plat_data_dir(), kk);
+                if (nf >= 30 && clip_cut_write(&c, 0, (float)nf, path)) {
+                    fprintf(f, "%c %d %d %08x %d %s\n", ends_take[i].kind, ends_take[i].scene, r, kk, (int)(nf / 60.0f * 1000), name);
+                    made++;
+                }
+                clip_free(&c);
+            }
+            free(pak);
+        }
+    const bool ok = fclose(f) == 0 && made > 0;
+    remove(fin);                        // (Windows won't rename over a file)
+    if (ok)
+        rename(tmp, fin);
+    else
+        remove(tmp);
+    plat_log("disc band: %d ways to win and to lose", made);
+    return made;
+}
+
+// those of a member (role 0 drummer, 1 singer, 2 guitarist, 3 bassist)
+int disc_ends(int role, DiscEnd * out, int max)
+{
+    if (!out)
+        return 0;
+    char path[800], line[200];
+    snprintf(path, sizeof(path), "%smoves/ends.txt", plat_data_dir());
+    Small * f = small_open(path);
+    int n = 0;
+    while (f && n < max && small_gets(line, sizeof(line), f)) {
+        DiscEnd e = {0};
+        char kind;
+        int scene, r, ms;
+        unsigned k;
+        if (sscanf(line, "%c %d %d %x %d %47s", &kind, &scene, &r, &k, &ms, e.name) != 6 || r != role || ms < 400)
+            continue;
+        e.kind = kind, e.scene = scene, e.key = k, e.len_ms = ms;
+        out[n++] = e;
+    }
+    if (f)
+        small_close(f);
+    return n;
+}
+
 // what the game asks at a song's start: this rocker's frames and layers from the song's own loop (disc/band3d/song)
 bool disc_song_frames(const char * rocker, const char * song, int role, bool female, int nbones, int nframes,
                       const int32_t * lbone, int nl, float * mats, float * lay)
@@ -4187,16 +4285,26 @@ struct DiscDrum {
     bool keep[PERF_CUES];                       // and it stays whole till the cut that ends it
     double in_at[PERF_CUES];
     bool stands;                                // and that's been done: one that isn't leaves the stand where it is
+    bool cut;                                   // a drummer's, of those cut to 60 frames a second as the others' are (disc_end_open)
 };
 
 static bool clip_file(const char * dir, uint32_t key, BClip * c, bool cut)
 {
     char path[800];
     snprintf(path, sizeof(path), "%ssong/clips/%08x.%s", dir, key, cut ? "bka" : "ska");
+    FILE * cf = NULL;
+    if (cut) {
+        // (one of the ways to win or lose: in a folder of their own, disc_ends)
+        char own[800];
+        snprintf(own, sizeof(own), "%smoves/%08x.bka", plat_data_dir(), key);
+        cf = fopen(own, "rb");
+    }
+    if (!cf) {
 #ifdef __EMSCRIPTEN__
-    plat_wait_asset(path);
+        plat_wait_asset(path);
 #endif
-    FILE * cf = fopen(path, "rb");
+        cf = fopen(path, "rb");
+    }
     if (!cf)
         return false;
     fseek(cf, 0, SEEK_END);
@@ -4367,7 +4475,7 @@ static DiscDrum * perf_finish(DiscDrum * dd, const char * rocker, const char * s
     if (ok)
         live_build(&dd->s, rocker, role == 0);
     for (int i = 0; i < dd->n && ok; i++)
-        ok = clip_file(dir, keys[i], &dd->c[i], role != 0);
+        ok = clip_file(dir, keys[i], &dd->c[i], role != 0 || dd->cut);
     // A moment of two or three together (GSB_...) is in the stage's space, each where World Tour's stage had them (the
     // bassist's pelvis 3 m off): taken from where it starts, so each starts it on their own mark and moves from there
     int pel = ok && role ? BONE(&dd->s, "bone_pelvis") : -1;
@@ -4449,6 +4557,33 @@ DiscDrum * disc_perf_plan(const char * rocker, int role, const DiscPlan * plan, 
         return NULL;
     }
     return perf_finish(dd, rocker, NULL, keys, role);
+}
+
+// a drummer at one of the ways to win or lose, from `at` on
+DiscDrum * disc_end_open(const char * rocker, uint32_t key, double at)
+{
+    if (!disc_band_dir() || !rocker || !rocker[0])
+        return NULL;
+    DiscDrum * dd = calloc(1, sizeof(DiscDrum));
+    if (!dd)
+        return NULL;
+    dd->n = 1, dd->len[0] = -1, dd->at[0] = at, dd->cut = true;
+    return perf_finish(dd, rocker, NULL, &key, 0);
+}
+
+// what was still to come of theirs from t on is let go of (the song's over); stop: and what's on is wound up in half a second (it's been lost)
+void disc_perf_cut(DiscDrum * dd, double t, bool stop)
+{
+    if (!dd || dd->role < 1)
+        return;
+    while (dd->n > 0 && dd->len[dd->n - 1] >= 0 && dd->at[dd->n - 1] >= t) {
+        dd->n--;
+        clip_free(&dd->c[dd->n]);
+        memset(&dd->c[dd->n], 0, sizeof(dd->c[0]));
+    }
+    const int i = dd->n - 1;
+    if (stop && i >= 0 && dd->len[i] > 0 && dd->at[i] + dd->len[i] > t + 0.5)
+        dd->len[i] = t + 0.5 - dd->at[i], dd->tail[i] = 0, dd->keep[i] = false;
 }
 
 void disc_perf_quick(DiscDrum * dd, float in)
@@ -6706,6 +6841,7 @@ static bool disc_band_import(Disc * d, void (*progress)(float done, const char *
         }
         song_anims_read(d);                 // (each song's own guitar and bass loops: their clips, and a rig per rocker;
         song_clips_write(d, dir);           // the band's moments' clips cut, as it reads them)
+        ends_write(d, NULL);
         for (int i = 0; i < want; i++) {
             char what[96];
             snprintf(what, sizeof(what), "IMPORTING WORLD TOUR'S BAND  %d / %d", i + 1, want);
@@ -7222,4 +7358,25 @@ static void write_songshows(Disc * d)
     if (index)
         fclose(index);
     plat_log("disc: %d songs' own lightshows and camera cuts", made);
+}
+
+bool disc_ends_there(void)
+{
+    char path[800];
+    snprintf(path, sizeof(path), "%smoves/ends.txt", plat_data_dir());
+    FILE * f = fopen(path, "r");
+    if (f)
+        fclose(f);
+    return f != NULL;
+}
+
+bool disc_ends_import(const char * iso, void (*progress)(float done, const char * what))
+{
+    if (!disc_band_dir())
+        return false;                       // (no band of the disc's here to do them)
+    Disc d;
+    const bool ok = disc_open(&d, iso) && ends_write(&d, progress) > 0;
+    disc_close(&d);
+    small_drop();
+    return ok;
 }

@@ -95,6 +95,7 @@ typedef struct {
     float zap[3], zapc[3];      // a flash close by them, lightning: where it comes from as the camera sees it, and its colour times how strong it is (0: none)
     bool far;                   // small on the screen: the far body will do
     float mouth;                // the mouth this open, 0..1 (the singer singing)
+    bool cut;                   // the picture's just cut, whether or not they do anything else for it: what stands about may be elsewhere (a mic stand)
     uint8_t fresh;              // the picture has just cut, and they're doing something else: posed at once, nothing of it eased out of what they did before (2: they're not in
                                 // the picture, so it needn't be this very frame)
     bool mic_own;               // the singer's whole performance: the hands, the mic and its stand as the capture has them, none of it moved

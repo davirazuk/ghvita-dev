@@ -25,6 +25,7 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include <SDL.h>
+#include <pthread.h>
 #else
 #include <SDL2/SDL.h>
 #include <dirent.h>
@@ -43,6 +44,10 @@
 #endif
 #include <errno.h>
 #include <math.h>
+#ifdef __PROSPERO__
+#include <pthread.h>
+#include <sched.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1688,14 +1693,14 @@ void plat_init(void)
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, msaa_n);
     }
 #endif
-    window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+    window = SDL_CreateWindow("Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
 #ifndef __EMSCRIPTEN__
     if (!window && msaa) {
         plat_log("no anti-aliased window (%s): a plain one", SDL_GetError());
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
         msaa = false;
-        window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+        window = SDL_CreateWindow("Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
     }
 #endif
     if (!window) {
@@ -1740,7 +1745,7 @@ void plat_init(void)
         SDL_DestroyWindow(window);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 0);
         SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 0);
-        window = SDL_CreateWindow("Guitar Hero: Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
+        window = SDL_CreateWindow("Stage Dive", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ww, wh, wflags);
         if (!window) {
             fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError());
             exit(1);
@@ -2631,6 +2636,9 @@ static int smooth_kept(void)
 
 // A PS5's picture: how fine and how many a second, from the next start on (tools/ps5/title.c reads what's kept here). -1: no choice of it on this device
 static const char * const screen_modes[6] = {"1920x1080@60", "2560x1440@60", "3840x2160@60", "1920x1080@120", "2560x1440@120", "3840x2160@120"};
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+static int real_hz;                     // what the television really takes (refresh_watch; 0: not known yet)
+#endif
 int plat_screen_mode(int to, char * name, size_t size)
 {
 #ifdef GHV_PS5
@@ -2651,6 +2659,13 @@ int plat_screen_mode(int to, char * name, size_t size)
     }
     int w = 0, h = 0, hz = 0;
     sscanf(screen_modes[is], "%dx%d@%d", &w, &h, &hz);
+#if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
+    // (120 asked for, and the console, or the television on that socket, gives 60: it goes on at 60 and said nothing)
+    if (name && is == on && hz == 120 && real_hz == 60) {
+        snprintf(name, size, h == 2160 ? "4K, 120 Hz (the PS5 gives 60)" : h == 1440 ? "1440p, 120 Hz (the PS5 gives 60)" : "1080p, 120 Hz (the PS5 gives 60)");
+        return is;
+    }
+#endif
     if (name)
         snprintf(name, size, is != on ? h == 2160 ? "4K, %d Hz (reopen the game)" : h == 1440 ? "1440p, %d Hz (reopen the game)" : "1080p, %d Hz (reopen the game)"
                                       : h == 2160 ? "4K, %d Hz" : h == 1440 ? "1440p, %d Hz" : "1080p, %d Hz", hz);
@@ -2968,12 +2983,15 @@ static void swap_and_wait(void);
 #if defined(__PROSPERO__) || defined(GHV_PS5_TEST)
 // How often the television takes a picture, by how often it does. Asked for 120 a second, the console says yes and goes on at 60 on a set that can't (its log: output-mode target=120 result=ffffffff),
 // and everything worked out from 120 was half of what it should be: how late a picture is, how long a frame may take. A menu's frame has next to nothing to do: those come as often as the screen takes them
-static int real_hz;                     // (0: not known yet, what was asked for then)
 static void refresh_watch(double work, double period)
 {
     static int slow, quick;
-    if (work > 5 || SDL_GL_GetSwapInterval() == 0)
+    if (work > 5)
         return;
+#ifndef __PROSPERO__
+    if (SDL_GL_GetSwapInterval() == 0)  // (there it's always 0, and its frames come at the screen's pace all the same: plat_vsync. Asked here too, it never found out, from 1294 to 1351: 120 was believed of a
+        return;                         // television showing 60, and the notes came to the line 23 thousandths of a second behind the sound)
+#endif
     if (period > 14.5 && period < 19)
         slow++;
     else if (period > 6 && period < 10.5)
@@ -3152,7 +3170,12 @@ int plat_picture_lag_ms(void)
         if (hz < 50 || hz > 500)
             hz = 60;
         // (waiting for the screen: a refresh, then down to the line. Not waiting, it goes up as soon as it's drawn, half way through one on average)
-        ms = (int)(1000.0f / hz * (SDL_GL_GetSwapInterval() ? 1.88f : 0.95f) + 0.5f);
+#ifdef __PROSPERO__
+        const bool waits = true;        // (whatever's said of it: plat_vsync)
+#else
+        const bool waits = SDL_GL_GetSwapInterval() != 0;
+#endif
+        ms = (int)(1000.0f / hz * (waits ? 1.88f : 0.95f) + 0.5f);
         if (getenv("GHV_PICLAG"))
             ms = atoi(getenv("GHV_PICLAG"));
     }
@@ -3432,6 +3455,40 @@ void plat_audio_start(void (*mix)(int16_t * out, int frames), void (*started)(in
     SDL_PauseAudioDevice(dev, 0);
 }
 
+#ifndef __EMSCRIPTEN__
+// A thread as it begins: the ones the sound can't do without are let in before the rest, and the ones that can wait, after. (All the same, a phone's or a console's decoder stood in line behind whoever was at it:
+// the PS5 had four to thirty holes of a hundredth of a second in most songs)
+typedef struct { int (*fn)(void * arg); void * arg; int rank; } Begin;
+
+static void thread_rank(int rank)
+{
+#ifdef __PROSPERO__
+    // (its own numbers: 256 first to 767 last, 700 as they come. Left alone where they aren't what's known)
+    int how = 0;
+    struct sched_param pr;
+    memset(&pr, 0, sizeof(pr));
+    if (pthread_getschedparam(pthread_self(), &how, &pr) != 0 || pr.sched_priority != 700)
+        return;
+    pr.sched_priority = rank > 0 ? 640 : 740;
+    pthread_setschedparam(pthread_self(), how, &pr);
+#elif defined(__linux__) && !defined(__ANDROID__)
+    if (rank < 0)                       // (up isn't for the asking there; the sound's own thread has it from the system)
+        SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+#else
+    SDL_SetThreadPriority(rank > 0 ? SDL_THREAD_PRIORITY_HIGH : SDL_THREAD_PRIORITY_LOW);
+#endif
+}
+
+static int SDLCALL thread_begin(void * b_)
+{
+    const Begin b = *(Begin *)b_;
+    free(b_);
+    if (b.rank)
+        thread_rank(b.rank);
+    return b.fn(b.arg);
+}
+#endif
+
 bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
 {
 #ifdef __EMSCRIPTEN__
@@ -3447,8 +3504,13 @@ bool plat_thread(const char * name, int (*fn)(void * arg), void * arg, int core)
         }
     return true;
 #else
-    SDL_Thread * t = SDL_CreateThread(fn, name, arg);
-    (void)core;
+    Begin * b = malloc(sizeof(*b));
+    if (!b)
+        return false;
+    *b = (Begin){fn, arg, !strncmp(name, "decode", 6) || !strcmp(name, "stems") || !strcmp(name, "mic") ? 1 : core == PLAT_BACKGROUND ? -1 : 0};
+    SDL_Thread * t = SDL_CreateThread(thread_begin, name, b);
+    if (!t)
+        free(b);
     SDL_DetachThread(t);
     return t != NULL;
 #endif

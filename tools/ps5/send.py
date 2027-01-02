@@ -5,6 +5,7 @@
   send.py HOST check build/ps5/PPSA99477    is every file of it there as it is here (after a console went off by itself)
   send.py HOST app build/ps5/PPSA99477      the files that aren't there yet or are another size, and always the program and its name, those last, each under another name till it's whole; then read back
   send.py HOST songs DIR [HOW MANY]         song folders into its data/songs: what isn't there yet, and the rest of any that was cut off
+  send.py HOST add DIR                      what's in DIR put into its data/ where it isn't yet: moves/, and songs/<a song>/<a file> for the songs that are there
   send.py HOST mine DIR                     a player's own from another computer's data folder (~/GHVita): scores, players, career, ghosts, replays, settings; only what isn't there yet. Not what's that
                                             computer's own: its sound's and picture's delay, its frame rate, its keyboard and controllers
   send.py HOST see OUT.ppm                  a picture of what's on its screen, while the game's running
@@ -124,7 +125,18 @@ def closed(f):
         f.retrlines('LIST', rows.append)
     except ftplib.all_errors:
         return False
-    return not any(r.split(None, 8)[-1].startswith(os.path.basename(ROOT) + '_') for r in rows if len(r.split(None, 8)) == 9)
+    here = [r.split(None, 8)[-1] for r in rows if len(r.split(None, 8)) == 9 and r.split(None, 8)[-1].startswith(os.path.basename(ROOT) + '_')]
+    if '--they-closed-it' in sys.argv:
+        # (the player says it's closed and the console won't let go of the folder - 2 January 2027, one that had been looked into over FTP as it closed. Only if there's nothing at all in it)
+        for name in list(here):
+            inside = []
+            try:
+                f.retrlines('LIST /mnt/sandbox/' + name, inside.append)
+            except ftplib.all_errors:
+                return False
+            if not [r for r in inside if r.split(None, 8)[-1] not in ('.', '..')]:
+                here.remove(name)
+    return not here
 
 
 def others(f):
@@ -229,16 +241,16 @@ def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     host, what, a = sys.argv[1], sys.argv[2], sys.argv[3:]
-    if what in ('check', 'app', 'songs', 'mine', 'see') and not a:
+    if what in ('check', 'app', 'songs', 'mine', 'see', 'add') and not a:
         sys.exit('%s what? (see: send.py)' % what)
     f = connect(host)
-    if what in ('app', 'songs', 'mine', 'check') and '--anyway' not in sys.argv:
+    if what in ('app', 'songs', 'mine', 'check', 'add') and '--anyway' not in sys.argv:
         up = others(f)
-        if what in ('app', 'check') and os.path.basename(os.path.normpath(a[0])) == 'PPSA99477':
+        if what == 'add' or what in ('app', 'check') and os.path.basename(os.path.normpath(a[0])) == 'PPSA99477':
             up = stage_blockers(up)
         if up:
             sys.exit('%s is open there: close it first (or --anyway). Nothing was sent' % ', '.join(up))
-    a = [x for x in a if x != '--anyway']
+    a = [x for x in a if x not in ('--anyway', '--they-closed-it')]
     if what == 'mine':
         with tempfile.TemporaryDirectory() as tmp:
             all_, folders = mine(a[0], tmp), {}
@@ -355,6 +367,26 @@ def main():
             connect(host).storbinary('STOR ' + ROOT + '/.sums', io.BytesIO(''.join('%s %s\n' % (m, r) for r, m in sorted(mine_.items())).encode('utf-8', 'surrogateescape')))
             ok = front(host, a[0])
         sys.exit(0 if ok and not short else 1)
+    elif what == 'add':
+        # (a file of a song that isn't there would leave a folder with no song in it: not sent)
+        have, jobs, gone, seen = listing(f, ROOT + '/data/songs'), [], set(), {}
+        for d, _, fs in os.walk(a[0]):
+            for n in fs:
+                r = os.path.relpath(os.path.join(d, n), a[0]).replace(os.sep, '/')
+                if r.startswith('songs/') and r.split('/')[1] not in have:
+                    gone.add(r.split('/')[1])
+                    continue
+                q = ROOT + '/data/' + os.path.dirname(r)
+                if q not in seen:
+                    seen[q] = listing(f, q)
+                if n not in seen[q]:
+                    jobs.append((os.path.join(d, n), 'data/' + r))
+        print('%d files to send%s' % (len(jobs), '; %d songs aren\'t there: %s' % (len(gone), ', '.join(sorted(gone)[:3])) if gone else ''))
+        ok = not jobs or put_all(host, jobs, ROOT)
+        if jobs:
+            tell(host)
+        print('all of it is there' if ok else 'NOT ALL THERE')
+        sys.exit(0 if ok else 1)
     elif what == 'songs':
         # (a song that's there with a file missing is one that was cut off: the rest of it is sent)
         have, jobs, n, part = listing(f, ROOT + '/data/songs'), [], 0, 0

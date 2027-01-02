@@ -162,6 +162,7 @@ typedef struct {
     bool sing_along;        // the mic and the lyrics on top of any instrument, when the song has vocals
     bool sing_sp;           // singing in tune starts Star Power, like YARG's voice-activated option
     int sing_diff;          // the singing along is judged at: the instrument's would be Expert (MEDIUM as set)
+    int cut_style;          // who cuts the stage's camera through a song: 0 Guitar Hero 3's way (on the band, four and a half seconds a shot), 1 World Tour's (twice as quick, and far out over the crowd)
     bool still_camera;      // the venue's wide shot only: no cuts to its other camera angles (and 7.5 MB less loaded)
     int frame_rate;         // in songs: 60, or 30 (every other frame drawn; buttons still read 60 times a second)
     int backdrop;           // 0 the venue and band, 1 the song's cover art (Flash's band photo), 2 dark
@@ -185,6 +186,7 @@ typedef struct {
     char mic[128];          // which microphone (its name; "": the device's own choice)
     bool no_updates;        // a newer build isn't looked for
     int setup;              // the questions of the first start: 0 not asked, 1 they've been, 2 a game from before them (only the language)
+    bool sp_refill;         // with Guitar Hero 3's rules: Star Power fills while it's on too, as World Tour's (its own doesn't: increase_star_power returns while star_power_used)
     bool spam_help;         // with Guitar Hero 3's rules: fast repeated notes play along while they're kept going (the other windows always do)
     int window_kept;        // told that a small timing window had cost them notes, this one they kept (0: not asked, or not about that one)
     int own_ms;             // how far from the notes' own moments they press, learned song by song (negative: ahead of them): that's where it's judged from, with

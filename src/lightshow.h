@@ -57,7 +57,13 @@ void ls_on(int who, const float p[3], LsOn * out);
 bool ls_behind(float out[3]);                   // where the light behind them comes from, over the whole show (unit; false: no lamp there)
 bool ls_light(int i, float pos[3], float col[3], float * a0, float * a1, int * type);
 // a World Tour song's own lightshow, when the import found the chart's song on the disc
-bool ls_song(const char * title, const char * artist);
+bool ls_song(const char * title, const char * artist, const char * own);
 // its mood and step at t (false: none, or before its first mood); strobe: its strobe's flash toggled on
 bool ls_song_at(double t, int * mood, int * step, bool * strobe);
 int ls_song_cams(const uint32_t ** at, const uint8_t ** notes);     // its own camera notes (0: none)
+int ls_song_spots(const float ** col);          // who it has in a follow spot, a bit each (-1: it doesn't say)
+unsigned ls_song_pyro(void);                    // the jets it's asked for since the last call
+// the follow spots, and a colour over the whole show: what World Tour's scripts ask of them, and our own director
+void ls_follow(const float want[4], const float at[4][3], const float from[4][3], const float * col);
+float ls_followed(int r, float col[3]);         // how much of one is on a member, and its colour
+void ls_colour(int which);

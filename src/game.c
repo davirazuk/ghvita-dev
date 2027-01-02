@@ -42,6 +42,7 @@ GameMods gmods = {1, 1, 1, 1, 1, 0, false, 0, 1, 1, 1};
 extern bool game_touch_pads;
 // strummed this frame: the Strum option, or a guitar controller in the player's hands (its frets want the strum)
 static bool strum_now;
+static bool sp_refills;             // Star Power fills while it's on (Options; a replay's as it was played)
 static bool press_strums;           // buttons by Guitar Hero 3's rules: each press a strum of what's held then (gh3_strum)
 // a guitar, or a controller set up as one, is plugged in (not merely played this frame): the keyboard's one-fret
 // helpers (a fret playing its own note, a held fret re-pressing) stay off then, as on a real guitar
@@ -303,6 +304,7 @@ static struct {
     char popup[64];
     double popup_t;
     float whammy, sp_from_bar;
+    struct { float v[272], us; int at; bool any; } wham;        // where the bar's been, sixty a second, for the last four and a half: what a held note's thickness is drawn by (held_note)
     Bar bar;
     float bend;                         // how far the whammy bends the part's stem
     float tilt_base[3];
@@ -411,7 +413,8 @@ static struct {
     struct { float x, y, z, vx, vy, vz, life; uint32_t col; } spark[SPARKS];
     int spark_next;
     int count_done;
-    int fail_frames;                    // the power-down after a failed song
+    float fail_frames;                  // the power-down after a failed song: sixtieths of a second into it
+    double fail_t;                      // and when it was
     int sus_dropped, camera, mult_seen;
     double enter_t, knock_t;            // when the highway starts up from under the screen, and when it was last knocked (road_off)
     float knock, knock_x[5];            // how far that was, and how far aside each swing of it goes
@@ -617,6 +620,28 @@ static struct {
     bool done, failed, out;
 } rem[DUO_MAX];
 static int rem_n;
+
+// what goes on on the stage once the song's over: after.inc
+enum { AFTER_NO, AFTER_STAGE, AFTER_RESULTS };
+static struct {
+    int state;
+    bool lost;
+    double t0;                          // when the song was over, in its own time
+    DiscDrum * drums;                   // the drummer's turn (the others' go on after all of theirs in G.perf)
+    double drums_at, drums_till;
+    double till[4], rest[4];            // when what each of them's at is over, and how long they stand about after it
+    uint32_t had[4][4];                 // (the last four of each: none again so soon)
+    int turns;
+    float aside;                        // how far over the stage is, for the results beside it
+} after;
+static void after_begin(bool lost);
+static void after_tick(void);
+static void after_clear(void);
+static struct { DiscDrum * act[4]; double till[4]; } before;      // (and while they get ready for it)
+static void before_begin(void);
+static DiscDrum * before_perf(int r);
+static float extra_drums(DiscDrum ** of);
+
 
 static bool strip_on(void);
 static __typeof__(G) * duo_state(int who)
@@ -923,6 +948,7 @@ static uint32_t mix_white(uint32_t c, float k)
 // the song's band: one of each role's members, the same ones every time you play the song (YargLook's Member)
 static bool old_fx(void);
 static uint32_t fx_holding(void);
+static bool old_road(void);
 #define HOLD_AGE 0.15                   // how old a held note's flame is kept (past the flash and the ring)
 
 // a per-frame easing step k (at 60 fps) for this drawn frame, which may stand for more than one
@@ -1807,6 +1833,8 @@ static void sprite_rot(const Sprite * s, float x, float y, float w, float h, flo
 // A big moment of the song's: the jets of fire by turns with the gas, and every other one fireworks too, where the stage is in the open; paper: over the band and the crowd as well
 static void stage_big(bool paper)
 {
+    if (after.state && after.lost)
+        return;                         // (nothing goes off for a song that's been lost)
     const int n = G.big_n++;
 #ifdef __vita__
     G.pyro_t = G.t;                 // (the gas is big soft shapes one over another: what its GPU is slowest at)
@@ -2593,7 +2621,7 @@ static void cut_watch(void)
     static bool star;
     if (G.sp_active != star) {
         star = G.sp_active;
-        if (G.wt && G.wtv_ok && G.t > 0 && (star || !hard_at(1, G.t + 0.5)) && wtcam_want(G.t + 0.15, G.t + 1.4, star ? -2 : -1) >= 0)
+        if (G.wt && G.wtv_ok && G.t > 0 && (star || !hard_at(1, G.t + 0.5)) && wtcam_want(G.t + 0.15, G.t + 1.4, star ? -2 : -1, -1) >= 0)
             pic.next = fmin(pic.next, wtcam_next(G.t));
     }
 #ifndef __vita__
@@ -2839,7 +2867,8 @@ static bool rest_tick(int r, bool playing)
     bp->rest_t = G.t;
     double since = 0, till = 0;
     bool known = true;
-    if (r == 1 && G.song && G.song->instrumental && !G.vocal)
+    const bool lost = after.state && after.lost;            // (the song's been lost: nobody's part goes on, whatever the chart still has)
+    if (lost || (r == 1 && G.song && G.song->instrumental && !G.vocal))
         since = till = 1e9;
     else if (r == 1 ? vox_end() > 0 : bp->part != NULL) {
         if (r == 1)
@@ -2872,7 +2901,7 @@ static bool rest_tick(int r, bool playing)
     bool anew = false;
     if (now && d != 0)
         bp->rest = goal, anew = true;
-    else if (!cut && (bp->rest == 0 || bp->rest == 1) && d != 0 && (rest ? next < 1.8 : next < till - 0.12))
+    else if (!cut && !lost && (bp->rest == 0 || bp->rest == 1) && d != 0 && (rest ? next < 1.8 : next < till - 0.12))
         ;                               // (it's about to cut: then)
     else {
         const float step = cut ? 1 : (float)dt / (rest ? r ? 1.1f : 0.8f : 0.7f);
@@ -3628,7 +3657,7 @@ static bool update_section(void)
         G.auto_t = G.t;
         static const int cool[] = {1, 3, 4}, warm[] = {0, 2, 5};
         G.section_pal = (big ? warm : cool)[h % 3];
-        if (mode == CUE_CHORUS && G.rock >= 0.5f) {
+        if (mode == CUE_CHORUS && G.rock >= 0.5f && !(after.state && after.lost)) {
             stage_big(false);
             G.strobe_t = G.t;
             G.cheer = 1;            // the band leaps as the chorus hits
@@ -4700,7 +4729,10 @@ static void ls_song_for(const Song * song)
     if (song == was && any)
         return;
     was = song, any = true;
-    ls_song(song ? song->name : NULL, song ? song->artist : NULL);
+    char own[300] = "";
+    if (song)
+        snprintf(own, sizeof(own), "%s/", song->folder);
+    ls_song(song ? song->name : NULL, song ? song->artist : NULL, own);
 }
 
 static void wt_frame(void);
@@ -4741,7 +4773,7 @@ static bool wt_placed_sees_band(void)
 
 // The camera's asked for a cut wherever in the song somebody's going to do something else: in and out of their moments, at a chorus and after it, where a singer's performance goes on from another
 // place in it, where a part falls silent and as it comes in again. (Most have one near enough already: it's brought there.) own: a World Tour song by its own cuts, which its moments were made with
-typedef struct { float t0, t1; int who; } CutWant;
+typedef struct { float t0, t1; int who, of; } CutWant;          // (who the picture should go to; whose change it is: -1 everybody's)
 static int want_order(const void * a, const void * b)
 {
     const float x = ((const CutWant *)a)->t1, y = ((const CutWant *)b)->t1;
@@ -4876,7 +4908,7 @@ static void hands_plan(bool own)
             c[i].w *= 0.72f;
     }
     qsort(c, (size_t)n, sizeof(HandAt), hand_better);
-    const int most = (int)fmin(HAND_MOST, fmax(3, (end - from) / (own ? 11 : 8.5)));
+    const int most = (int)fmin(HAND_MOST, fmax(3, (end - from) / (own ? 11 : cfg.cut_style ? 8.5 : 14)));        // (Guitar Hero 3 goes that close once in half a minute)
     for (int i = 0; i < n && nhand_at < most; i++) {
         bool room = true;
         for (int k = 0; k < nhand_at && room; k++)
@@ -4888,9 +4920,9 @@ static void hands_plan(bool own)
     // each with a cut to it, and one off it again two or three seconds on. (A song with cuts of its own: where those are)
     for (int i = 0; i < nhand_at && !own; i++) {
         HandAt * h = &hand_at[i];
-        const double cut = wtcam_want(h->t0 - 0.45, h->t0 + 0.35, h->who);
+        const double cut = wtcam_want(h->t0 - 0.45, h->t0 + 0.35, h->who, -1);
         if (cut >= 0)
-            h->t0 = (float)fmin(h->t0, cut), wtcam_want(cut + 1.5, cut + fmax(1.9, fmin(h->t1 - cut, 3.0)), -1);
+            h->t0 = (float)fmin(h->t0, cut), wtcam_want(cut + 1.5, cut + fmax(1.9, fmin(h->t1 - cut, 3.0)), -1, -1);
     }
 #ifndef __vita__
     if (getenv("GHV_SINGLOG"))
@@ -4946,7 +4978,8 @@ static void cuts_for_them(bool own)
     int n = 0;
     if (!w || !G.chart)
         goto done;
-#define WANT(a_, b_, who_) do { if (n < MOST && (b_) > (a_) && (a_) > G.intro_end) w[n++] = (CutWant){(float)(a_), (float)(b_), who_}; } while (0)
+#define WANT(a_, b_, who_) do { if (n < MOST && (b_) > (a_) && (a_) > G.intro_end) w[n++] = (CutWant){(float)(a_), (float)(b_), who_, who_}; } while (0)
+#define WANT_AWAY(a_, b_, of_) do { if (n < MOST && (b_) > (a_) && (a_) > G.intro_end) w[n++] = (CutWant){(float)(a_), (float)(b_), -1, of_}; } while (0)
     for (int r = 1; r < 4; r++)
         for (int i = 0; G.show[r][0] && i < disc_perf_count(G.perf[r]); i++) {
             double at, len;
@@ -4956,11 +4989,11 @@ static void cuts_for_them(bool own)
             if (own) {
                 // (made with the song's own cuts: where those are, or right by)
                 WANT(at - 0.02, at + fmin(0.3, len / 4), r);
-                WANT(at + len - fmin(0.6, len / 4), at + len + 0.12, -1);
+                WANT_AWAY(at + len - fmin(0.6, len / 4), at + len + 0.12, r);
                 continue;
             }
             WANT(at + 0.02, at + fmin(0.6, len / 4 - 0.05), r);
-            WANT(at + len - fmin(1.1, len / 3 - 0.02), at + len - 0.08, -1);
+            WANT_AWAY(at + len - fmin(1.1, len / 3 - 0.02), at + len - 0.08, r);
         }
     // where they go harder and ease off again
     const double end = G.last_note_end;
@@ -4995,7 +5028,7 @@ static void cuts_for_them(bool own)
             vox_gap(t, &since, &till);
             if (since > 0 && since + till > 3.5 && till < 1e5 && t - since > sung + 0.5) {
                 sung = t - since;
-                WANT(sung + 0.3, sung + 2.3, -1);
+                WANT_AWAY(sung + 0.3, sung + 2.3, 1);
                 WANT(sung + since + till - 2.2, sung + since + till - 0.25, 1);
             }
         }
@@ -5011,18 +5044,26 @@ static void cuts_for_them(bool own)
             if (over == 0)                  // (they come in for the first time)
                 WANT(fmax(G.intro_end + 0.4, a - 2.2), a - 0.25, r);
             else if (a - over > (r ? 3.5 : 2.6)) {
-                WANT(over + 0.3, fmin(over + 2.3, a - 1), r == 0 ? -1 : r);
+                if (r)
+                    WANT(over + 0.3, fmin(over + 2.3, a - 1), r);
+                else
+                    WANT_AWAY(over + 0.3, fmin(over + 2.3, a - 1), 0);
                 WANT(fmax(over + 1, a - 2.2), a - 0.25, r);
             }
             over = fmax(over, a + p->notes[i].len / 1e6);
         }
     }
 #undef WANT
+#undef WANT_AWAY
     qsort(w, (size_t)n, sizeof(w[0]), want_order);
     const int was = wtcam_cuts();
     int got = 0;
     for (int i = 0; i < n; i++) {
-        const double at = wtcam_want(w[i].t0, w[i].t1, w[i].who);
+#ifndef __vita__
+        if (getenv("GHV_WANTLOG"))
+            fprintf(stderr, "want %.2f %.2f on %d of %d\n", w[i].t0, w[i].t1, w[i].who, w[i].of);
+#endif
+        const double at = wtcam_want(w[i].t0, w[i].t1, w[i].who, w[i].of);
         got += at >= 0;
 #ifndef __vita__
         if (getenv("GHV_SINGLOG"))
@@ -5110,6 +5151,7 @@ static void cine_direct(double beat, bool solo)
                     }
                 }
                 wtcam_follow(G.arcade && G.arc_src);
+                wtcam_style(cfg.cut_style == 0);
                 wtcam_busy(who, who ? n : 0);
                 free(who);
             }
@@ -5270,7 +5312,7 @@ static void cine_direct(double beat, bool solo)
             if (now != was) {
                 held = -1, G.cine_ours = false, kit_pick = -1, held_side = 0;
                 // (their hands' moment: ours of them, whatever the track has here)
-                HandAt * h = hands_now(pic.next);
+                HandAt * h = after.state ? NULL : hands_now(pic.next);
                 const int kit = h && h->shot == CS_DRUMS ? hands_kit() : -1;
                 if (h && (h->shot != CS_DRUMS || kit >= 0)) {
                     held = h->shot, held_who = h->who, kit_pick = kit, G.cine_ours = true, behind = inside = false;
@@ -5321,7 +5363,7 @@ static void cine_direct(double beat, bool solo)
             } else if (on >= 2 && fov >= 5 && fov <= 30 && G.band3d[on] && band3d_has_hands(G.band3d[on]))
                 // (only where the fret hand is tracked: else it aimed at the chest - the bassist's torso at point blank,
                 // her bass off the picture.) By turns, the hands at work and the player with the whole guitar
-                shot = cine_hands(tight++);
+                shot = after.state ? CS_PLAY : cine_hands(tight++);
             else if (wt_own && on >= 0)
                 ;
             else if (on == 0 && fov >= 5 && fov <= 60)
@@ -5428,7 +5470,7 @@ static void cine_direct(double beat, bool solo)
         shot = me == 0 ? CS_DRUMS : me == 1 ? CS_FACE : cine_hands(slot);
         who = me;
         cut = true;
-    } else if (!solo && beat - G.cine_t0 >= 2 && (hand = hands_now(pic.next)) != NULL) {
+    } else if (!solo && !after.state && beat - G.cine_t0 >= 2 && (hand = hands_now(pic.next)) != NULL) {
         // their hands' moment
         who = hand->who, shot = hand->shot;
         cut = true;
@@ -6046,6 +6088,7 @@ static const float * given_eye(void)
     return bow_eye();
 }
 
+static void after_aside(CineCam * c);
 static CineCam cine_cam(double beat)
 {
     CineCam c = cine_cam_raw(beat);
@@ -6072,6 +6115,7 @@ static CineCam cine_cam(double beat)
 #endif
     c.dist += G.cam_push;
     cine_frame(&c, k);
+    after_aside(&c);
 #ifndef __vita__
     static int lens = -1;
     if (lens < 0)
@@ -6161,7 +6205,11 @@ static void wt_frame(void)
     // the highway's far end is about 42% down: some of World Tour's close shots put the member lower, behind the
     // gems (its drum shots especially). Keep the close-ups above it; the low full-body and the whole-stage shots
     // are the exceptions, where the board is meant to be there
-    if (G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_shot != CS_HERO && sy > -0.25f)
+    if (after.state == AFTER_RESULTS) {
+        // (no highway any more, and the results down the left: whoever it's of in the half that's free, and lower)
+        const float k = after.aside * after.aside * (3 - 2 * after.aside);
+        sx += (0.52f - sx) * k, sy += (fmaxf(-0.12f, sy) - sy) * k;
+    } else if (G.cine_shot >= 0 && G.cine_shot != CS_LINE && G.cine_shot != CS_HERO && sy > -0.25f)
         sy = -0.25f;
     hfov = hfov < 5 ? 5 : hfov > 140 ? 140 : hfov;
     float rad = 3.14159265f / 180, th = tanf(hfov * 0.5f * rad), tv = th * SCREEN_H / SCREEN_W;
@@ -8076,6 +8124,95 @@ static void lens_by(const Band3DDraw * cam)
     key = k;
 }
 
+// Who's in a follow spot: whoever the song's own script says, where it has one (World Tour's do: LightShow_EnableSpotlights). Else as somebody at the lamp would have it: on a solo; on the one who's playing alone, or
+// singing over next to nothing; on you with Star Power. Nobody while the whole rig's going. And over the song's end: on all of them, or on the one it was lost by
+static void follow_spots(void)
+{
+    static float held[4];
+    static double since[4], was_t;
+    float want[4] = {0, 0, 0, 0}, at[4][3], from[4][3];
+    const float * col = NULL;
+    static const float blue[3] = {0.45f, 0.72f, 1};
+    const int own = ls_song_spots(&col), me = member_me();
+    const bool big = G.big_section || hard_at(1, G.t);
+    if (cfg.light_fx || !ls_ready())
+        ;
+    else if (after.state) {
+        for (int r = 0; r < 4; r++)
+            want[r] = after.lost ? r == me : G.t - after.t0 < 7 || r == me;
+    } else if (own >= 0) {
+        for (int r = 0; r < 4; r++)
+            want[r] = (float)(own >> r & 1);
+    } else if (G.t > 0 && G.t < G.last_note_end) {
+        int playing = 0, alone = -1;
+        for (int r = 0; r < 4; r++) {
+            if (G.band_part[r].on && G.band[r])
+                playing++, alone = r;
+            want[r] = G.band[r] && band_soloing(r);
+        }
+        if (playing == 1)
+            want[alone] = 1;
+        else if (!big && G.band_loud < 0.42f && G.band_part[1].on && vox_has_lyrics())
+            want[1] = 1;
+        if (G.sp_active && me >= 0 && me < 4) {
+            for (int r = 0; r < 4; r++)
+                want[r] = r == me;
+            col = blue;
+        }
+    }
+    const float * mid = venue3d_mark(G.venue3d, 1);
+    for (int r = 0; r < 4; r++) {
+        // (it stays on somebody, and off them, for a while: a lamp's a person's)
+        if (G.t < was_t || G.t - was_t > 1)
+            held[r] = want[r], since[r] = -1e9;
+        else if (want[r] != held[r] && G.t - since[r] > (own >= 0 || after.state ? 0.05 : 1.6))
+            held[r] = want[r], since[r] = G.t;
+        const float * m = venue3d_mark(G.venue3d, r);
+        const bool live = G.live_t[r] > G.t - 0.6 && G.live_t[r] <= G.t + 0.1 && G.live_chest[r][1] != 0;
+        for (int c = 0; c < 3; c++)
+            at[r][c] = live ? G.live_chest[r][c] : m[c] + (c == 1 ? 1.1f : 0);
+        // (two lamps, one at each side of the hall's back wall)
+        from[r][0] = mid[0] + (r == 1 || r == 3 ? -5.2f : 5.2f), from[r][1] = mid[1] + 8.2f, from[r][2] = mid[2] + 19;
+    }
+    was_t = G.t;
+#ifndef __vita__
+    if (getenv("GHV_SPOTSLOG")) {
+        static double said = -9;
+        float c_[3];
+        if (G.t - said > 0.5 || G.t < said)
+            said = G.t, fprintf(stderr, "spots %.2f own %d held %.0f%.0f%.0f%.0f on %.2f %.2f %.2f %.2f from %.1f %.1f %.1f to %.1f %.1f %.1f\n", G.t, own, held[0], held[1], held[2], held[3], ls_followed(0, c_), ls_followed(1, c_),
+                                    ls_followed(2, c_), ls_followed(3, c_), from[1][0], from[1][1], from[1][2], at[1][0], at[1][1], at[1][2]);
+    }
+#endif
+    ls_follow(held, at, from, col);
+}
+
+// the pool each leaves on the stage's floor
+static void follow_pools(const Band3DDraw * cam)
+{
+    const Sprite * dot = atlas_get(res.game, "glow");
+    float p[16][3], uv[16][2];
+    uint32_t c[16];
+    int n = 0;
+    for (int r = 1; r < 4 && dot && ls_ready(); r++) {          // (the drummer's is the kit's own riser)
+        float col[3];
+        const float k = ls_followed(r, col);
+        if (k < 0.03f || G.live_chest[r][1] == 0)
+            continue;
+        const float * m = venue3d_mark(G.venue3d, r), x = G.live_chest[r][0], z = G.live_chest[r][2], y = m[1] + 0.022f, w = 1.25f, d = 1.45f;
+        const float q[4][3] = {{x - w, y, z - d}, {x + w, y, z - d}, {x + w, y, z + d}, {x - w, y, z + d}}, t[4][2] = {{dot->u0, dot->v0}, {dot->u1, dot->v0}, {dot->u1, dot->v1}, {dot->u0, dot->v1}};
+        for (int i = 0; i < 4; i++, n++)
+            memcpy(p[n], q[i], 12), memcpy(uv[n], t[i], 8), c[n] = col3(col, 0.55f * k);
+    }
+    if (!n)
+        return;
+    gfx_blend(BLEND_ADD);               // (between band3d_begin and its end: the venue's just been drawn)
+    band3d_quads_glow(true);
+    band3d_quads(cam, dot->tex, (const float (*)[3])p, (const float (*)[2])uv, c, n / 4);
+    band3d_quads_glow(false);
+    gfx_blend(BLEND_ALPHA);
+}
+
 static void draw_cine_back(double beat, float pulse)
 {
     room_over = 1, smoke_front.on = false, fires.on = false;
@@ -8115,7 +8252,19 @@ static void draw_cine_back(double beat, float pulse)
             int own_m, own_step;
             bool own_strobe;
             ls_pace(stage_beat);
-            if (ls_song_at(G.t, &own_m, &own_step, &own_strobe)) {
+            const bool its_own = ls_song_at(G.t, &own_m, &own_step, &own_strobe) && !after.state;
+            if (!jumbo_on) {
+                follow_spots();
+                // (the jets its script asks for, and not on top of one another: it has them a sixteenth apart)
+                if (ls_song_pyro() && !after.state && G.t - G.pyro_t > 0.9 && !cfg.light_fx && G.t > 0)
+                    G.pyro_t = G.t;
+            }
+            if (after.state && after.lost) {
+                // (it's been lost: the rig as it is when nobody's at it)
+                ls_colour(-1);
+                ls_update(G.t, LS_FALLING, (int)floor((G.t - after.t0) / 6), 0);
+                ls_strobe(true);
+            } else if (its_own) {
                 // the song is one of World Tour's: its own show, note for note
                 ls_update(G.t, own_m, own_step, q);
                 ls_strobe(own_m != LS_STROBE || own_strobe);
@@ -8315,6 +8464,8 @@ static void draw_cine_back(double beat, float pulse)
             if (nb && stage_fx(&cam, &fx))
                 stagefx_glare(&fx, bm, nb, 0.8f + 0.35f * G.band_loud);
         }
+        if (!jumbo_on)
+            follow_pools(&cam);
         draw_tesla(&cam);
         band3d_end();
         gfx_2d();
@@ -10112,6 +10263,8 @@ static bool singer_hears(void)
 // what a member of the band is playing right now, from their own part of the chart. Plays on through a short rest
 static bool band_playing(int r, double beat_len)
 {
+    if (G.failed && after.state)
+        return false;                   // (the song's been lost: nobody plays on)
     if (r == 1) {
         if (G.song && G.song->instrumental && !G.vocal)
             return false;
@@ -10392,8 +10545,30 @@ static void freeze_write(const char * who, double from, double secs, const char 
     fclose(f);
 }
 
+// tests (GHV_BIGLOG): how much of the picture's height the biggest of them fills, four times a second
+static void big_watch(int r)
+{
+    static int on = -1;
+    static double at = -1;
+    static float most;
+    static int who;
+    if (on < 0)
+        on = getenv("GHV_BIGLOG") != NULL;
+    if (!on || jumbo_on)
+        return;
+    float x, y, ppm;
+    if (G.t - at > 0.25 || G.t < at) {
+        if (at >= 0)
+            fprintf(stderr, "big %.2f %.3f who %d note %d | drummer %.2f %.2f cine %d/%d track %d\n", at, most, who, G.wtv_ok ? G.wtv.note : -1, G.live_chest[0][0], G.live_chest[0][2], G.cine_shot, G.cine_who, wt_track_cam());
+        at = G.t, most = 0, who = -1;
+    }
+    if (band3d_screen(&fx_cam, G.live_chest[r], &x, &y, &ppm) && x > -60 && x < SCREEN_W + 60 && y > -ppm && y < SCREEN_H + ppm && ppm * 1.75f / SCREEN_H > most)
+        most = ppm * 1.75f / SCREEN_H, who = r;
+}
+
 static void freeze_watch(int r, const Band3D * m)
 {
+    big_watch(r);
     // (the stage's view and the big screen's each by itself: one kept putting the other's count back to nothing)
     static struct { const Band3D * m; float p[5][3]; double at, since; unsigned poses, poses0; bool still; uint8_t jobs; } views[2][4], * w = views[0];
     float x, y, ppm;
@@ -11042,6 +11217,24 @@ static void draw_band(double beat)
                 } else
                     ending = 0;
             }
+            // and once the song's over, won or lost: what he does about it, out of whatever he was at
+            DiscDrum * beside = NULL;
+            float again = r == 0 && jump_f < 0 ? extra_drums(&beside) : 0;
+            if (again > 0 && disc_drum_bones(beside) > band3d_bones(m3))
+                again = 0;
+            if (again > 0) {
+                static float then[128 * 12];
+                float * live = band3d_live(m3);
+                const int nb = disc_drum_bones(beside);
+                if (live && nb <= 128 && disc_drum_pose(beside, G.t + BAND_LEAD, then)) {
+                    const bool mix = again < 1 && (perf || ending >= 1 || waiting >= 1);
+                    for (int i = 0; i < nb * 12; i++)
+                        live[i] = mix ? live[i] + (then[i] - live[i]) * again : then[i];
+                    band3d_live_done(m3, live, nb);
+                    d3.live = live;
+                    ending = mix ? 1 : again;
+                }
+            }
             int groove = !perf && r == 0 && jump_f < 0 && f < 48 && f == bp->cell && band3d_frames(m3, false) >= 128
                              ? drum_groove(bp, beat_len, band3d_frames(m3, false) >= 224) : -1;
             if (groove >= 0) {
@@ -11378,7 +11571,8 @@ static void draw_band(double beat)
             if (getenv("GHV_STRUMLINEAR"))
                 pre_strum.spline = false;       // tests: the moment's strum arm between steps in straight lines
 #endif
-            DiscDrum * pf = G.leaping[r] && disc_perf_busy(G.leaping[r], G.t + BAND_LEAD, G.t + BAND_LEAD) ? G.leaping[r] : G.perf[r];
+            DiscDrum * const ready = r >= 1 ? before_perf(r) : NULL;
+            DiscDrum * pf = ready ? ready : G.leaping[r] && disc_perf_busy(G.leaping[r], G.t + BAND_LEAD, G.t + BAND_LEAD) ? G.leaping[r] : G.perf[r];
             const bool shown = r >= 1 && G.show[r][0];
             if (shown) {
                 // (and in a second)
@@ -11392,7 +11586,7 @@ static void draw_band(double beat)
                 const float rs = bp->rest * bp->rest * (3 - 2 * bp->rest);
                 const DiscShowAt sat = {{bp->show_k[0], bp->show_k[1], bp->show_k[2]}, {bp->show_was[0], bp->show_was[1], bp->show_was[2]},
                                         {bp->show_in[0], bp->show_in[1], bp->show_in[2]}, to * to * (3 - 2 * to), rs, member_hidden[r] > 2, unseen(r), pic.next - G.t};
-                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 ? pf : NULL, G.t + BAND_LEAD, live, &anew)
+                float w = !live ? 0 : shown ? disc_show_pose(G.show[r], &sat, G.t > 0 || ready ? pf : NULL, G.t + BAND_LEAD, live, &anew)
                                             : disc_perf_pose(pf, G.t + BAND_LEAD, live);
                 if (w > 0) {
 #ifndef __vita__
@@ -11711,7 +11905,7 @@ static void draw_band(double beat)
                     // World Tour's shots have a fixed point of their own. By the aim, which the one it's on brings up to
                     // date when they're drawn, whoever was drawn before them stood by the last shot's for the first
                     // frame of a cut: up to 9 m off, a blink of the band somewhere else
-                    bool fixed = wt_track_cam() || (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0);
+                    bool fixed = wt_track_cam() || (G.cine_real >= 0 && G.cine_real < G.nreal && G.real[G.cine_real].lookat < 0) || given_eye();
 #ifndef __vita__
                     if (old_cut_aim())
                         fixed = false;
@@ -11823,6 +12017,14 @@ static void draw_band(double beat)
                     d3.pos[0] = -G.cine_aim[0];
                     d3.pos[1] = up * 0.3f - G.cine_aim[1];       // the camera goes up with a leap: they stay in the picture
                     d3.pos[2] = -G.cine_aim[2];
+                    if (given_eye()) {
+                        // (the bow's lens is where it is, not on anybody: with the last shot's aim the whole band stood a metre off its marks behind it)
+                        float mk[3], to[3];
+                        cine_mark(r, mk);
+                        cine_target(to);
+                        for (int c = 0; c < 3; c++)
+                            d3.pos[c] = mk[c] - to[c];
+                    }
                     put_up = up * 0.3f;
                     G.cine_fade = 0;
                 }
@@ -12083,6 +12285,7 @@ static void draw_band(double beat)
                     bp->ease_until = G.t + 0.35, bp->ease_keep = 0.86f;
             }
             d3.ease = G.t < bp->ease_until;
+            d3.cut = pic.t == G.t && !jumbo_on;
             d3.ease_keep = bp->ease_keep;
 #ifndef __vita__
             if (getenv("GHV_NOFADEEASE"))
@@ -12884,7 +13087,13 @@ static void reset_play(void)
     kit_deal();
     shows_open(G.song);
     plan_moments(G.song);
+    after_clear();
+#ifndef __vita__
+    if (getenv("GHV_ENDAT"))
+        G.last_note_end = atof(getenv("GHV_ENDAT"));        // tests: its last note's over then
+#endif
     plan_ending(G.song);
+    before_begin();
     if (G.show[1][0]) {
         disc_perf_stand(G.perf[1]);
         for (int k = 0; k < LEAPS; k++)
@@ -13714,8 +13923,13 @@ bool game_practice_info(int * speed_pct, int * runs, int * best_pct)
     return practice.on;
 }
 
+static void keep_beat(bool replay);
+static void house_tick(void);
+#include "after.inc"
+
 void game_restart(void)
 {
+    after_clear();
     reset_play();
     if (duo.on) {
         // every local player from the top too, on the first's new start
@@ -13737,6 +13951,9 @@ void game_restart(void)
 
 void game_stop(void)
 {
+    after_clear();
+    for (int r = 0; r < 4; r++)
+        disc_drum_close(before.act[r]), before.act[r] = NULL;
     clip_clear();
     lite_keep();
     game_duo_stop();
@@ -15434,8 +15651,8 @@ static void hit_note(int i)
         sound_play(res.snd[SND_SP_READY], 0.7f, false);
     } else if (ph >= 0 && (n->flags & NOTE_SP_END) && G.phrase_ok[ph]) {
         bool was_ready = G.sp >= 0.5f;
-        // (Guitar Hero 3: Star Power only fills while it isn't being spent)
-        const bool spending = gh3_rules() && G.sp_active;
+        // (Guitar Hero 3: Star Power only fills while it isn't being spent. Its script says so in as many words: star_power_used = 1, return)
+        const bool spending = gh3_rules() && G.sp_active && !sp_refills;
         if (!spending)
             G.sp += 0.25f * gmods.sp_gain_k;
         if (G.sp > 1)
@@ -15932,6 +16149,7 @@ static uint32_t play_buttons(int lane)
 #define PRESS_PULL 0.200                // (a note this soon after another: lifted on to, it plays)
 #define PRESS_ONE 0.080                 // (fingers this close together are one press)
 #define PRESS_EARLY 0.045               // (this much before a note's window opens is that note, early)
+#define PRESS_ROLL 0.080                // (down the neck the last note's finger is above the new one's: it has this long to come up. 46 ms, in a run of Davi's)
 static bool press_exact(void)
 {
 #ifndef __vita__
@@ -15945,6 +16163,20 @@ static bool press_exact(void)
 }
 
 static double press_stray = -1e9;       // (the last one that did count)
+static uint32_t press_new;              // the buttons that went down for the press that's being judged
+
+// (a run played before this was so is watched as it was played)
+static bool press_as_was(void)
+{
+    return G.replaying && replay_info() && replay_info()->build < 1352;
+}
+
+// Whether a press can play that note: it has to be one of the note's own buttons that went down. Anything that fits counted, by what was held and by what had been held a moment before, and a press is a strum: a chord
+// kept down and any other button tapped in time played it over and over ("instead of repressing them keep them held and press another random note on the rythm, is that on purpose" - Davi)
+static bool press_plays(const Note * n)
+{
+    return !press_strums || !press_new || n->frets & FRET_OPEN || (press_new & n->frets & 0x1f) || press_as_was();
+}
 
 // a press that plays nothing: let off?
 static bool press_let_off(uint32_t held)
@@ -15958,8 +16190,8 @@ static bool press_let_off(uint32_t held)
         const double nt = p->notes[i].time / 1e6;
         if (nt > G.t + WIN_EARLY + PRESS_EARLY)
             break;
-        if (p->notes[i].frets & FRET_OPEN || !(p->notes[i].frets & 0x1f) || !(held & p->notes[i].frets & 0x1f))
-            continue;
+        if (p->notes[i].frets & FRET_OPEN || !(p->notes[i].frets & 0x1f) || !((press_new && !press_as_was() ? press_new : held) & p->notes[i].frets & 0x1f))
+            continue;                   // (the note's own button, and not another one tapped with them down)
         if ((G.state[i] == HIT && fabs(G.t - nt) < 0.1) || (G.state[i] == PENDING && nt > G.t + WIN_EARLY))
             return true;
     }
@@ -16002,7 +16234,7 @@ static uint32_t gh3_strum(bool fresh, uint32_t frets, uint32_t * held)
         G.strum_pend_t = -100, waiting = false;
         if (!in_tremolo() && !press_strums)
             overstrum();
-    } else if (waiting && (G.state[G.strum_pend_note] == HIT || G.t - G.strum_pend_t > GH3_STRUM_EARLY + GH3_LOOK))
+    } else if (waiting && (G.state[G.strum_pend_note] == HIT || G.t - G.strum_pend_t > (press_strums && !press_exact() && !press_as_was() ? PRESS_ROLL : GH3_STRUM_EARLY) + GH3_LOOK))
         G.strum_pend_t = -100, waiting = false;
     if (!fresh && !(waiting && moved))
         return 0;
@@ -16017,6 +16249,8 @@ static uint32_t gh3_strum(bool fresh, uint32_t frets, uint32_t * held)
             continue;
         if (first < 0)
             first = i;
+        if (!press_plays(&p->notes[i]))
+            continue;
         if (gh3_fits(&p->notes[i], frets) && !(fresh && ham_open && frets == G.ham_shape))
             hit = i;
         else if (old && G.shape_old && gh3_fits(&p->notes[i], G.shape_old) && !(ham_open && G.shape_old == G.ham_shape))
@@ -16055,6 +16289,13 @@ static uint32_t gh3_strum(bool fresh, uint32_t frets, uint32_t * held)
     } else if (!ham_open) {
         G.strum_pend_t = G.t;
         G.strum_pend_note = first;
+        // (a button waits for the note it's one of, which can be the next one: that one before it may run out meanwhile)
+        if (press_strums && !press_as_was())
+            for (int i = first; i < p->note_count && p->notes[i].time / 1e6 <= G.t + WIN_EARLY; i++)
+                if (G.state[i] == PENDING && press_new & p->notes[i].frets & 0x1f) {
+                    G.strum_pend_note = i;
+                    break;
+                }
     }
     return 0;
 }
@@ -16080,6 +16321,8 @@ static uint32_t strum_presses(const Pad * pad, uint32_t pressed, uint32_t lanes,
         owed_frets &= ~lanes;           // (the rest of that chord's fingers, and no press of their own)
         lanes = 0;
     }
+    if (press_strums && lanes)
+        press_new = lanes & 1u << LANE_OPEN ? 0 : lanes & 0x1f;
     if (press_strums)
         // (the open note has a button of its own here: pressing it's a strum with nothing held)
         return lanes ? gh3_strum(true, lanes & 1u << LANE_OPEN ? 0 : *held & 0x1f, held) : gh3_strum(false, *held & 0x1f, held);
@@ -16678,7 +16921,7 @@ static void update_sustains(void)
                 pay *= wah_ ? gmods.wah : 0.5f;
             }
             G.score += pay;
-            if (s->sp && G.whammy > 0.2f && !(G.sp_active && gh3_rules())) {
+            if (s->sp && G.whammy > 0.2f && !(G.sp_active && gh3_rules() && !sp_refills)) {
                 bool was_ready = G.sp >= 0.5f;
                 G.sp += (float)dq * SP_PER_QUARTER * gmods.sp_gain_k;
                 G.sp_from_bar += (float)dq * SP_PER_QUARTER * gmods.sp_gain_k;
@@ -17270,7 +17513,7 @@ static bool bow_on(void)
     if (off)
         return false;
 #endif
-    return !duo.on && !versus.on && !battle.on && !practice.on && !G.replaying && !G.arcade && !G.failed && !G.unstaged && !G.view_mode && G.last_note_end > 0;
+    return !duo.on && !versus.on && !battle.on && !practice.on && !G.replaying && !G.arcade && !G.failed && !G.unstaged && !G.view_mode && G.last_note_end > 0 && after.state != AFTER_RESULTS;
 }
 
 // Guitar Hero 3's highway never stirs while it's played but for two things, and they're a good part of its feel. It comes up from under the screen's foot as a song starts, and its buttons pop up after it one by
@@ -17376,9 +17619,10 @@ static double song_last(void)
 // how far down they are, 0 to 1
 static float bow_down(void)
 {
-    if (!bow_on() || G.t < G.last_note_end)
+    const bool lost = G.failed && after.state;
+    if (!lost && (!bow_on() || G.t < G.last_note_end))
         return 0;
-    const float k = (float)((G.t - G.last_note_end - 0.35) / 0.7);
+    const float k = lost ? (G.fail_frames / 60 - 0.25f) / 0.8f : (float)((G.t - G.last_note_end - 0.35) / 0.7);
     return k < 0 ? 0 : k > 1 ? 1 : k * k * (3 - 2 * k);
 }
 
@@ -17522,14 +17766,21 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     if (!rf)
         coop_check();                   // (co-op: the band's meter empty, or the band failed elsewhere)
     // failed: the song winds down like a tape, the board goes red, then the results
+    // (counted in sixtieths of a second: by the picture it was half as long on a screen of 120. And where the stage has something to show for it - after.inc - it has the time to)
     if (G.failed) {
         if (G.fail_frames == 0) {
+            G.fail_t = G.t;
+            after_begin(true);
             sound_play(res.snd[SND_BOO1 + rand() % 3], cfg.crowd_vol * 0.25f, false);
             audio_song_fade(0, FAIL_FRAMES / 60.0f);
         }
-        if (++G.fail_frames >= FAIL_FRAMES)
+        G.ustep = real_step(&G.ustep_t);
+        G.fail_frames += fmaxf(0.01f, fminf(G.ustep, 6));
+        if (after.state)
+            G.t = G.fail_t + G.fail_frames / 60;            // (the sound winds down and stops; they don't)
+        if (G.fail_frames >= (after.state ? FAIL_FRAMES * 2.3f : FAIL_FRAMES))
             return GAME_FAILED;
-        audio_song_speed(G.song_speed * (1 - 0.7f * G.fail_frames / FAIL_FRAMES));
+        audio_song_speed(G.song_speed * (1 - 0.7f * fminf(1, G.fail_frames / FAIL_FRAMES)));
         return GAME_PLAYING;
     }
     if (pressed & BTN_START)
@@ -17673,6 +17924,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         if (fresh)
             lanes_pressed |= (held & 0x1f) ? (held & 0x1f) : (1u << LANE_OPEN);
     }
+    sp_refills = cfg.sp_refill;
     press_strums = !strum_now && !G.drums && !G.vocal && !G.autoplay && !rf && !GF.on && !game_touch_pads && gh3_rules() && !old_buttons();
     if (press_strums || (strum_now && !G.drums && !G.vocal && !G.autoplay && !rf && !GF.on))
         lanes_pressed = strum_presses(pad, pressed, lanes_pressed, &held, sp_tap);
@@ -17682,6 +17934,7 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         lanes_pressed = rf->pressed;
         // (what was played with is the frame's to say: a guitar plugged in now isn't the one the run was played on)
         press_strums = (rf->flags & RF_BUTTONS) != 0;
+        sp_refills = (rf->flags & RF_REFILL) != 0;
         strum_now = (rf->flags & RF_GUITAR) || (G.replaying && replay_info() && replay_info()->build < 1320 && strum_now);
         if (rf->flags & RF_STRAY)
             overstrum();
@@ -17751,6 +18004,14 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     dw = G.dw_last;
     if (G.autoplay) {
         bar = 0.5f + 0.5f * sinf((float)G.t * 30);
+        // (the bot's hand, as it's seen: a slow shake, now and then)
+        static int hand = -1;
+        if (hand < 0)
+            hand = getenv("GHV_WHAMMY") ? atoi(getenv("GHV_WHAMMY")) : 1;             // (pictures: 0, it leaves the bar alone)
+        if (!hand)
+            bar = 0;
+        else if (!old_road())
+            bar = fminf(1, 1.5f * fmaxf(0, sinf((float)G.t * 7.5f))) * fminf(1, fmaxf(0, 2.2f * sinf((float)G.t * 1.7f)));
         dw = 1;
     }
     if (rf) {
@@ -17760,6 +18021,13 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     G.whammy = G.whammy * powf(0.9f, G.ustep) + (dw > 0.02f ? 0.35f * G.ustep : 0);
     if (G.whammy > 1)
         G.whammy = 1;
+    for (G.wham.us += fminf(G.ustep, 30); G.wham.us >= 1; G.wham.us -= 1) {
+        const float v = ringing ? fminf(1, fmaxf(0, bar)) : 0;
+        G.wham.at = (G.wham.at + 1) % (int)(sizeof(G.wham.v) / sizeof(G.wham.v[0]));
+        G.wham.v[G.wham.at] = v, G.wham.any = G.wham.any || v > 0.02f;
+    }
+    if (!ringing && G.wham.any)
+        memset(G.wham.v, 0, sizeof(G.wham.v)), G.wham.any = false;          // (the next one begins thin)
     // the part's own stem bends while a sustain rings
     G.bend += ((ringing ? (bar > 1 ? 1 : bar) : 0) - G.bend) * (1 - powf(0.5f, G.ustep));
     if (!G.drums) {
@@ -17797,14 +18065,14 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         // the replay's frame: everything the judging below goes on
         if (practice.on || battle.on || G.autoplay || (duo.on && !net.on))
             replay_rec_void();          // (two on one device: no replay of one of them)
-        RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0) | (G.strayed ? RF_STRAY : 0) | (strum_judged ? RF_STRUCK : 0) | (strum_now ? RF_GUITAR : 0) | (press_strums ? RF_BUTTONS : 0)), 0,
+        RFrame fr = {G.t, (uint8_t)held, (uint8_t)lanes_pressed, (uint8_t)((sp_req ? RF_SP : 0) | (G.sing ? RF_SING : 0) | (G.strayed ? RF_STRAY : 0) | (strum_judged ? RF_STRUCK : 0) | (strum_now ? RF_GUITAR : 0) | (press_strums ? RF_BUTTONS : 0) | (sp_refills ? RF_REFILL : 0)), 0,
                      bar, dw, heard, loud};
         replay_rec_frame(&fr);
         if (versus.on && versus.mode != 1 && !G.second && net.out_n < 256) {
             // played together: this frame to the other device, for this one's highway there. Every one something changes in, and 60 a second of the rest (at
             // 240 frames a second all of them went, four times the messages, and the "last 0.2 s" each carries for a lost one was the last 0.05)
             RFrame o = fr;
-            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0) | (fr.flags & (RF_STRAY | RF_STRUCK | RF_GUITAR | RF_BUTTONS)));
+            o.flags = (uint8_t)((sp_req ? RF_SP : 0) | (G.sp_active ? RF_SPON : 0) | (fr.flags & (RF_STRAY | RF_STRUCK | RF_GUITAR | RF_BUTTONS | RF_REFILL)));
             o.pitch = -1;
             o.level = G.sp;
             const RFrame * was = &net.sent;
@@ -17932,6 +18200,10 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
         G.fading = true;
         audio_song_fade(0, 2.3f);
     }
+    if (past > 0.75 && bow_on() && G.rock >= 0.02f)
+        after_begin(false);
+    if (after.state == AFTER_STAGE)
+        after_tick();
     if (bow_on() && pressed && past > 1)
         G.bow_skip = true;
     if (G.bow_skip || past > ends || (audio_song_finished() && past > (bow_on() ? 1.8 : 0))) {
@@ -17944,8 +18216,6 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
 }
 
 // ---------------------------------------------------------------------------------------------------------- drawing
-
-static bool old_road(void);
 
 static uint32_t board_col(float z, float lift)
 {
@@ -18300,6 +18570,10 @@ static void draw_sustains(void)
             }
             if (dead)
                 col = RGBA(100, 100, 110, 200);
+            if (!dead && !old_road()) {
+                held_note(x, z0, z_end, z_true, col, active, open);
+                continue;
+            }
             uint32_t glow_c = col;
             bool core = !dead && active;
             if (core) {
@@ -21767,6 +22041,25 @@ static void gh_lamps(float x0, float x1, float mid, float most, uint32_t now, in
     }
 }
 
+// the Rock meter's needle: a steel rod drawn in to its tip, its one side in the light and a dark edge round it, as Guitar Hero 3's. (The art's was mostly its own shadow: black, over a red lamp)
+static void rock_needle(float x, float y, float len, float half, float turn)
+{
+    const float s = sinf(turn), c = cosf(turn);
+    // (its side's own way: to the right as it stands up)
+    static const struct { float a, b, tip; uint8_t v; uint8_t alpha; } strip[4] = {{-1.55f, 1.55f, 1.030f, 12, 190}, {-1, 0, 1, 196, 255}, {0, 1, 1, 118, 255}, {-0.62f, -0.18f, 0.985f, 255, 210}};
+    gfx_tex(NULL);
+    for (int i = 0; i < 4; i++) {
+        const float a = strip[i].a * half, b = strip[i].b * half, l = len * strip[i].tip, in = 0.42f;
+        const float at[4][2] = {{a, 0}, {b, 0}, {b * in, l}, {a * in, l}};
+        float p[4][3];
+        static const float uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const uint32_t col = RGBA(strip[i].v, strip[i].v, strip[i].v + (strip[i].v < 250 ? 5 : 0), strip[i].alpha), cc[4] = {col, col, col, col};
+        for (int k = 0; k < 4; k++)
+            p[k][0] = x + at[k][0] * c + at[k][1] * s, p[k][1] = y + at[k][0] * s - at[k][1] * c, p[k][2] = 0;
+        gfx_quad(p, uv, cc);
+    }
+}
+
 static void gh_plates(const GhHud * g)
 {
     const int m = multiplier(), base = G.sp_active ? m / 2 : m;
@@ -21945,11 +22238,10 @@ static void draw_hud(void)
         if (w2 > 0)
             hud_at("hud_rock_lights_green", wx + 128 * wk, wy, wk, wk, 0, 0, 128, 128, fade_alpha(WHITE, w2));
         gfx_blend(BLEND_ALPHA);
-        const Sprite * needle = atlas_get(res.hud, "hud_rock_needle");
-        // shorter than the sprite's own length and a narrower swing, so it stays inside the dome, and weighted: it eases to the
-        // value instead of snapping with every note
+        // (weighted: it eases to the value instead of snapping with every note. The red lamp's middle and the green one's are 36 degrees to either side of its pivot, 120 of the art's pixels off: it swung to 49 and was 84
+        // long, so at its fullest it pointed past the green lamp, at the rim, and never reached any of them)
         G.needle += (h - G.needle) * ease(0.1f);
-        float swing = (G.needle - 0.5f) * 2 * 0.85f;
+        float swing = (G.needle - 0.5f) * 2 * 0.655f;
         if (h < 0.25f && !G.failed)
             swing += sinf(t * 47) * 0.04f * (0.25f - h) / 0.25f;   // in the red, the needle trembles
         if (h < 0.25f && !G.failed) {
@@ -21966,7 +22258,7 @@ static void draw_hud(void)
                        with_alpha(RGBA(80, 255, 120, 255), 0.06f + 0.05f * fabsf(sinf(t * 3))));
             gfx_blend(BLEND_ALPHA);
         }
-        sprite_rot(needle, dx + 128 * k, dy + 172 * k, 13 * k, 84 * k, needle->w / 2.0f, (float)needle->h, swing, WHITE);
+        rock_needle(dx + 128 * k, dy + 172 * k, 118 * k, 5.2f * k, swing);
         // the plates over the dome's foot and the needle's pivot
         gh_plates(&g);
     }
@@ -22676,7 +22968,12 @@ static int stage_every(void)
     const int goal = plat_frame_goal() > 0 ? plat_frame_goal() : G.fps;
     if (getenv("GHV_STAGEEVERY"))
         return atoi(getenv("GHV_STAGEEVERY"));      // tests
-    const bool quick = goal >= 140 && !G.view_mode;
+#ifdef GHV_PS5
+    const int fast = 110;               // (a console at 120: its processor has just enough for all of it in each, and nothing to spare)
+#else
+    const int fast = 140;
+#endif
+    const bool quick = goal >= fast && !G.view_mode;
     stage_timed = quick || plat_render_scale() < 0.99f;     // (that: gfx_sharp_fits asks)
     if (!quick)
         return 1;
@@ -23101,10 +23398,13 @@ static void draw_frame(bool live)
     }
     if (duo.on && !G.view_mode)
         draw_band_top();
-    if (G.fail_frames) {
-        float f = (float)G.fail_frames / FAIL_FRAMES;
+    if (G.fail_frames > 0 && after.state != AFTER_RESULTS) {
+        float f = fminf(1, G.fail_frames / FAIL_FRAMES);
         gfx_2d();
-        fill_all(RGBA(120, 10, 10, (int)(f * 170)));
+        if (after.state)                // (a red flash as it goes, and then the stage: there's something to see)
+            fill_all(RGBA(120, 10, 10, (int)(130 * fminf(1, f / 0.12f) * (1 - 0.72f * f))));
+        else
+            fill_all(RGBA(120, 10, 10, (int)(f * 170)));
         font_draw_shadow(res.title, "SONG FAILED", SCREEN_W / 2, 210, 72, with_alpha(RGBA(255, 90, 70, 255), f > 0.3f ? 1 : f / 0.3f),
                          ALIGN_CENTER);
     }

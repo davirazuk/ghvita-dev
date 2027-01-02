@@ -295,15 +295,44 @@ static void ways_find(const float stage[3], float half)
     plat_log("wtcrowd: %d ways over their heads", ways.n);
 }
 
-// ---- a pit: in a loud chorus of a fast song, with the floor won over, a ring opens in the thick of it and they run round it
-enum { PIT_MOST = 72 };
-#define PIT_R 2.5f
-static struct { int n, who[PIT_MOST]; float c[3], k, spin; double beat; } pit;
+// ---- a pit. In a loud chorus of a fast song, with the floor won over, those about one place step back into a ring, and those in the middle of it go: round and round it at a run, or at each other. (There was
+// one that slid a ring of people round like a carousel, each of them clapping on the spot.)
+// Worked out as it goes, a small world of its own: everybody has a place, a speed and a weight, they go round each other, and into each other.
+enum { PIT_RUN = 24 };                          // so many go in; the rest of who's there are its edge
+#define PIT_R 2.75f                             // how far out they go in it
+typedef struct {
+    int who, at;                                // which of the floor's; whom they're after (-1: nobody)
+    bool in;
+    float x, z, vx, vz, yaw, phase, lane, r;
+    float home[3], place[3];                    // where they stand in any case, and by the ring: x, z, which way
+    float shove, fall, mosh, own, next;
+    bool landed;                                // (that shove's been felt)
+} Pitter;
+static struct {
+    int n, kind, turn;
+    Pitter p[CROWD_PIT];
+    float c[3], open, t, kind_for;
+    double beat;
+    bool on, live;
+    uint32_t dice;
+} pit;
+
+static float pit_dice(void)
+{
+    pit.dice ^= pit.dice << 13, pit.dice ^= pit.dice >> 17, pit.dice ^= pit.dice << 5;
+    return (pit.dice >> 8) / 16777216.0f;
+}
+static float pit_turn(float from, float to)     // (the short way round)
+{
+    const float d = to - from;
+    return d - 6.2831853f * floorf(d / 6.2831853f + 0.5f);
+}
 
 static void pit_find(const float stage[3], float half)
 {
     memset(&pit, 0, sizeof(pit));
-    int best = 11;
+    int best = 15;
+    bool found = false;
     for (int t = 0; t < 160 && C.n > 90; t++) {
         const CrowdOne * s = &one_[((uint32_t)(t + 5) * 2654435761u >> 7) % (uint32_t)C.n];
         float front = 1e9f;
@@ -317,61 +346,220 @@ static void pit_find(const float stage[3], float half)
                 front = fminf(front, one_[i].p[2]);
         }
         // (where the stage sees it: behind the first few rows, and not off to one side)
-        if (s->ride || s->p[2] - front < 3.2f || s->p[2] - front > 8 || fabsf(s->p[0] - stage[0]) > half + 2 || n <= best)
+        if (s->ride || s->p[2] - front < 3.6f || s->p[2] - front > 9 || fabsf(s->p[0] - stage[0]) > half + 2 || n <= best)
             continue;
-        best = n, memcpy(pit.c, s->p, sizeof(pit.c)), pit.n = 1;
+        best = n, memcpy(pit.c, s->p, sizeof(pit.c)), found = true;
     }
-    if (!pit.n)
+    if (!found)
         return;
-    pit.n = 0;
-    for (int i = 0; i < C.n && pit.n < PIT_MOST; i++) {
-        const float dx = one_[i].p[0] - pit.c[0], dz = one_[i].p[2] - pit.c[2];
-        if (!one_[i].ride && fabsf(one_[i].p[1] - pit.c[1]) < 0.3f && dx * dx + dz * dz < PIT_R * PIT_R)
-            pit.who[pit.n++] = i;
+    // whoever's there, the nearest to its middle first
+    float far_[CROWD_PIT];
+    for (int i = 0; i < C.n; i++) {
+        const float dx = one_[i].p[0] - pit.c[0], dz = one_[i].p[2] - pit.c[2], d = sqrtf(dx * dx + dz * dz);
+        if (one_[i].ride || fabsf(one_[i].p[1] - pit.c[1]) > 0.3f || d > PIT_R + 1.25f || (pit.n == CROWD_PIT && d >= far_[pit.n - 1]))
+            continue;
+        int k = pit.n < CROWD_PIT ? pit.n++ : pit.n - 1;
+        for (; k > 0 && far_[k - 1] > d; k--)
+            far_[k] = far_[k - 1], pit.p[k] = pit.p[k - 1];
+        far_[k] = d, pit.p[k].who = i;
     }
-    plat_log("wtcrowd: a pit of %d at %.1f %.1f", pit.n, pit.c[0], pit.c[2]);
+    pit.dice = 0x9e3779b9u ^ (uint32_t)(pit.c[0] * 977) ^ (uint32_t)C.n * 7919u;
+    const int go = pit.n * 2 / 5 < PIT_RUN ? pit.n * 2 / 5 : PIT_RUN;
+    int edge = 0, row[CROWD_PIT];
+    for (int i = 0; i < pit.n; i++) {
+        Pitter * p = &pit.p[i];
+        const CrowdOne * o = &one_[p->who];
+        p->in = i < go, p->at = -1, p->own = 1, p->r = pit_dice(), p->phase = pit_dice(), p->lane = 1.15f + 1.35f * sqrtf(pit_dice());
+        p->x = p->home[0] = p->place[0] = o->p[0], p->z = p->home[1] = p->place[1] = o->p[2], p->yaw = p->home[2] = p->place[2] = o->yaw;
+        if (!p->in)
+            row[edge++] = i;
+    }
+    // the ring: each as near as can be to the way they were from its middle, in two rows, with room to stand
+    float a[CROWD_PIT];
+    for (int i = 0; i < edge; i++)
+        a[i] = atan2f(pit.p[row[i]].home[0] - pit.c[0], pit.p[row[i]].home[1] - pit.c[2]);
+    for (int i = 1; i < edge; i++)
+        for (int k = i; k > 0 && a[k - 1] > a[k]; k--) {
+            const float t = a[k];
+            const int w = row[k];
+            a[k] = a[k - 1], a[k - 1] = t, row[k] = row[k - 1], row[k - 1] = w;
+        }
+    for (int turns = 0; turns < 60 && edge > 4; turns++)
+        for (int i = 0; i < edge; i++) {
+            const int k = (i + 2) % edge;               // (the next in the same row)
+            float d = a[k] - a[i];
+            d += k < i ? 6.2831853f : 0;
+            const float want = fminf(0.62f / (PIT_R + 0.5f), 6.2831853f * 2 / edge);
+            if (d < want)
+                a[i] -= (want - d) * 0.25f, a[k] += (want - d) * 0.25f;
+        }
+    for (int i = 0; i < edge; i++) {
+        Pitter * p = &pit.p[row[i]];
+        const float r = PIT_R + (i & 1 ? 1.15f : 0.52f) + 0.12f * (p->r - 0.5f);
+        p->place[0] = pit.c[0] + r * sinf(a[i]), p->place[1] = pit.c[2] + r * cosf(a[i]), p->place[2] = atan2f(sinf(a[i]), cosf(a[i])) + 0.5f * (p->r - 0.5f);        // (looking in)
+    }
+    plat_log("wtcrowd: a pit of %d at %.1f %.1f %.1f, %d about it", go, pit.c[0], pit.c[1], pit.c[2], edge);
 }
 
-static void pit_now(const CrowdLook * look)
+static void pit_hit(Pitter * p, float dx, float dz, float how)     // (somebody runs into them from there)
+{
+    p->vx += dx * how, p->vz += dz * how, p->fall = fmaxf(p->fall, fminf(1, how * 0.42f)), p->at = -1, p->next = 0.5f + 0.5f * pit_dice();
+}
+
+static void pit_step(float dt, float go)
+{
+    const bool going = pit.on && pit.open > 0.45f;
+    for (int i = 0; i < pit.n; i++) {
+        Pitter * p = &pit.p[i];
+        float wx = 0, wz = 0, quick = 7, look_ = p->yaw;
+        const float dx = p->x - pit.c[0], dz = p->z - pit.c[2], r = fmaxf(0.05f, sqrtf(dx * dx + dz * dz)), ux = dx / r, uz = dz / r;
+        float bounce = 0;
+        bool there = false;
+        if (p->in && going && pit.kind == 0) {
+            // round it, all one way: each at their own speed, in and out of their own lane
+            const float v = (2.35f + 1.0f * p->r + 0.40f * sinf(pit.t * 0.9f + p->r * 20)) * go, lane = p->lane + 0.28f * sinf(pit.t * 0.7f + p->r * 9), out = fmaxf(-1.5f, fminf(1.5f, (lane - r) * 2.4f));
+            wx = uz * v + ux * out, wz = -ux * v + uz * out;
+        } else if (p->in && going) {
+            // at each other: bouncing about the middle, and every so often one goes for another
+            p->next -= dt;
+            if (p->at >= 0 && (p->next <= 0 || pit.p[p->at].fall > 0.5f))
+                p->at = -1, p->next = 0.4f + 1.0f * pit_dice();
+            else if (p->at < 0 && p->next <= 0 && p->fall < 0.1f) {
+                int pick = -1;
+                float near_ = 2.4f;
+                for (int k = 0; k < pit.n; k++) {
+                    const float d = k == i || !pit.p[k].in || pit.p[k].fall > 0.3f ? 1e9f : hypotf(pit.p[k].x - p->x, pit.p[k].z - p->z) * (0.5f + pit_dice());
+                    if (d < near_)
+                        near_ = d, pick = k;
+                }
+                p->at = pick, p->next = 1.1f;
+            }
+            if (p->at >= 0) {
+                const Pitter * q = &pit.p[p->at];
+                const float ex = q->x - p->x, ez = q->z - p->z, el = fmaxf(0.05f, hypotf(ex, ez)), v = (p->shove > 0.35f ? 0.3f : 3.0f) * go;
+                wx = ex / el * v, wz = ez / el * v, quick = 9, look_ = atan2f(-ex, -ez);
+            } else {
+                // (back towards where the others are, a little to and fro)
+                const float w = pit.t * (0.5f + 0.6f * p->r) + p->r * 30, in_ = fmaxf(0, r - 1.5f) * 1.6f;
+                wx = 0.55f * sinf(w) - ux * in_, wz = 0.55f * cosf(w * 1.3f) - uz * in_, bounce = 1, look_ = atan2f(dx, dz) + 0.9f * sinf(w);
+            }
+        } else {
+            const float * to = !pit.on ? p->home : p->in ? NULL : p->place;
+            const float ex = to ? to[0] - p->x : 0, ez = to ? to[1] - p->z : 0, el = hypotf(ex, ez), v = fminf(p->in ? 1.9f : 1.45f, el * 2.6f);
+            if (el > 0.03f)
+                wx = ex / el * v, wz = ez / el * v;
+            there = to && el < 0.10f, look_ = to ? el > 0.45f ? atan2f(-ex, -ez) : to[2] : p->yaw;
+            bounce = p->in && pit.on ? pit.open * 2 : 0;       // (those in the middle, waiting for it)
+        }
+        quick = p->fall > 0.25f ? 1.6f : quick;
+        const float k = fminf(1, quick * dt);
+        p->vx += (wx - p->vx) * k, p->vz += (wz - p->vz) * k, p->x += p->vx * dt, p->z += p->vz * dt;
+        const float v = hypotf(p->vx, p->vz), ahead = p->vx * -sinf(p->yaw) + p->vz * -cosf(p->yaw);
+        // which way they look: where they're going, unless they've just been thrown there
+        if (p->in && going && pit.kind == 0 && v > 0.5f)
+            look_ = atan2f(-p->vx, -p->vz);
+        if (p->fall < 0.3f) {
+            const float d = pit_turn(p->yaw, look_), most = (p->in ? 9.0f : 4.5f) * dt;
+            p->yaw += fmaxf(-most, fminf(most, d * fminf(1, 10 * dt)));
+        }
+        p->phase += (ahead < -0.2f ? -1 : 1) * v * dt / PIT_STRIDE(v), p->phase -= floorf(p->phase);
+        bounce *= 1 - fminf(1, fmaxf(0, (v - 0.9f) / 0.9f));
+        p->mosh += (fminf(1, bounce) - p->mosh) * fminf(1, 5 * dt);
+        p->shove = p->shove > 0 ? p->shove + dt / 0.62f : 0, p->fall = fmaxf(0, p->fall - dt / 0.80f);
+        if (p->shove >= 1)
+            p->shove = 0;
+        const float own = there && v < 0.25f && p->shove == 0 && p->fall < 0.05f ? 1 : 0;
+        p->own += (own - p->own) * fminf(1, (own > 0 ? 4 : 7) * dt), p->own = own > 0 && p->own > 0.995f ? 1 : p->own;
+    }
+    // into each other
+    for (int i = 0; i < pit.n && pit.on; i++) {
+        Pitter * p = &pit.p[i];
+        if (!p->in || !going)
+            continue;
+        for (int k = 0; k < pit.n; k++) {
+            Pitter * q = &pit.p[k];
+            if (k == i || (q->in && k < i && p->at != k && q->at != i))
+                continue;
+            const float ex = q->x - p->x, ez = q->z - p->z, d = fmaxf(0.02f, hypotf(ex, ez)), nx = ex / d, nz = ez / d;
+            if (d > 0.95f)
+                continue;
+            if (p->at == k && p->shove == 0 && d < 0.90f)
+                p->shove = 0.01f, p->landed = false;
+            if (p->at == k && p->shove > 0.30f && !p->landed)
+                p->landed = true, pit_hit(q, nx, nz, 1.9f + 0.9f * p->r), p->vx *= 0.3f, p->vz *= 0.3f, p->at = -1, p->next = 0.5f + 0.9f * pit_dice();
+            if (d < 0.50f) {
+                // (two bodies can't be in one place: apart, and each takes some of what the other had)
+                const float over = 0.50f - d, mine = q->in ? 0.5f : 1, hit = (p->vx - q->vx) * nx + (p->vz - q->vz) * nz;
+                p->x -= nx * over * mine, p->z -= nz * over * mine, q->x += nx * over * (1 - mine), q->z += nz * over * (1 - mine);
+                if (hit > 0) {
+                    p->vx -= nx * hit * 0.75f * mine, p->vz -= nz * hit * 0.75f * mine, q->vx += nx * hit * 0.75f * (1 - mine), q->vz += nz * hit * 0.75f * (1 - mine);
+                    if (hit > 1.5f && q->in)
+                        p->fall = fmaxf(p->fall, 0.35f), q->fall = fmaxf(q->fall, 0.5f);
+                }
+            }
+            // (the edge shoves back whoever comes at it)
+            if (!q->in && d < 0.85f && q->shove == 0 && (p->vx * nx + p->vz * nz > 0.6f || pit_dice() < 0.02f))
+                q->shove = 0.01f, p->vx -= nx * 1.3f, p->vz -= nz * 1.3f, p->fall = fmaxf(p->fall, 0.30f);
+        }
+        const float dx = p->x - pit.c[0], dz = p->z - pit.c[2], r = hypotf(dx, dz);
+        if (r > PIT_R)
+            p->x = pit.c[0] + dx / r * PIT_R, p->z = pit.c[2] + dz / r * PIT_R, p->vx -= dx / r * 1.2f, p->vz -= dz / r * 1.2f;
+    }
+}
+
+static void pit_now(CrowdLook * look)
 {
     static int always = -1;
     if (always < 0)
 #ifndef __vita__
-        always = getenv("GHV_PIT") ? atoi(getenv("GHV_PIT")) : 2;               // tests: all the time (1), none (0)
+        always = getenv("GHV_PIT") ? atoi(getenv("GHV_PIT")) : 4;               // tests: all the time (1; 2 only round it, 3 only at each other), none (0)
 #else
         always = 0;
 #endif
+    look->pits = 0;
     if (!pit.n || !always)
         return;
     const double gone = look->beat - pit.beat;
-    if (gone == 0)
-        return;                         // (the big screen's look at the same moment)
     pit.beat = look->beat;
-    const float db = gone > 0 && gone < 4 ? (float)gone : 0;
-    const bool on = always == 1 || (look->mood >= 2 && look->big && !look->slow && look->beat > 16);
-    if (!on && pit.k < 0.002f && pit.k > 0) {
-        for (int i = 0; i < pit.n; i++)
-            crowd3d_meet(&one_[pit.who[i]]);        // (each as they stood)
-        pit.k = 0;
+    const bool on = (always > 0 && always < 4) || (look->mood >= 2 && look->big && !look->slow && look->beat > 16);
+    if (on && !pit.live)
+        pit.live = true, pit.open = 0, pit.kind = always == 2 ? 0 : always == 3 ? 1 : pit.turn++ & 1, pit.kind_for = 0;
+    if (gone < 0 || gone > 8) {
+        // (somewhere else in the song: everybody where they belong)
+        for (int i = 0; i < pit.n; i++) {
+            Pitter * p = &pit.p[i];
+            p->x = p->home[0], p->z = p->home[1], p->yaw = p->home[2], p->vx = p->vz = p->shove = p->fall = p->mosh = 0, p->own = 1, p->at = -1;
+        }
+        pit.open = 0;
     }
-    if (!on && pit.k <= 0)
+    pit.on = on;
+    if (!pit.live)
         return;
-    pit.k += ((on ? 1 : 0) - pit.k) * (1 - expf(-0.45f * db)), pit.spin = fmodf(pit.spin + 0.40f * db * pit.k, 6.2831853f);
-    const float e = pit.k * pit.k * (3 - 2 * pit.k);
+    float dt = gone > 0 && gone < 8 ? (float)gone * look->beat_len : 0;
+    dt = fminf(dt, 0.25f);
+    pit.t += dt, pit.kind_for += dt;
+    pit.open = fmaxf(0, fminf(1, pit.open + (on ? dt / 2.2f : -dt / 1.0f)));
+    if (on && always == 4 && pit.kind_for > 15)
+        pit.kind ^= 1, pit.kind_for = 0;                // (one into the other, if it goes on)
+    for (float left = dt; left > 1e-5f; left -= 1 / 60.0f)
+        pit_step(fminf(left, 1 / 60.0f), 0.75f + 0.25f * look->go);
+    bool home = !on;
     for (int i = 0; i < pit.n; i++) {
-        CrowdOne * o = &one_[pit.who[i]];
-        const float dx = o->p[0] - pit.c[0], dz = o->p[2] - pit.c[2], r0 = sqrtf(dx * dx + dz * dz), own = (float)(o->id >> 5 & 255) / 255.0f;
-        const float r = 1.35f + 1.25f * r0 / PIT_R + 0.14f * sinf((float)fmod(look->beat, 64) * 0.9f + own * 6), a = atan2f(dx, dz) + pit.spin + 0.25f * sinf((float)fmod(look->beat, 64) * 0.5f + own * 9);
-        float now[4];
-        now[0] = o->p[0] + (pit.c[0] + r * sinf(a) - o->p[0]) * e;
-        now[2] = o->p[2] + (pit.c[2] + r * cosf(a) - o->p[2]) * e;
-        now[1] = o->p[1] + 0.13f * e * fabsf(sinf(((float)fmod(look->beat, 64) + own) * 3.14159265f));
-        // (the way they run, leaning into it)
-        const float to = atan2f(-cosf(a), sinf(a));
-        float turn = to - o->yaw;
-        turn -= 6.2831853f * floorf(turn / 6.2831853f + 0.5f);
-        now[3] = o->yaw + turn * e;
+        const Pitter * p = &pit.p[i];
+        CrowdOne * o = &one_[p->who];
+        home = home && p->own >= 1 && hypotf(p->x - p->home[0], p->z - p->home[1]) < 0.12f;
+        const float now[4] = {p->x, o->p[1], p->z, p->yaw}, v = hypotf(p->vx, p->vz);
         memcpy(o->guest, now, sizeof(now));
+        o->pit = (uint8_t)(i + 1);
+        // (leaning into it: to the right, they all go round that way)
+        const float lean = p->in && pit.on && pit.kind == 0 ? fminf(0.24f, v * v / (9.8f * fmaxf(0.8f, hypotf(p->x - pit.c[0], p->z - pit.c[2])))) : 0;
+        look->pit[i] = (CrowdPit){.speed = v, .phase = p->phase, .tip = lean, .mosh = p->mosh, .shove = p->shove, .fall = p->fall, .own = p->own, .r = p->r, .as = o->pose, .woman = o->woman};
+    }
+    look->pits = pit.n;
+    if (home && pit.open <= 0) {
+        for (int i = 0; i < pit.n; i++)
+            one_[pit.p[i].who].pit = 0, crowd3d_meet(&one_[pit.p[i].who]);              // (each as they stood)
+        pit.live = false, look->pits = 0;
     }
 }
 
@@ -523,7 +711,8 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
 #endif
     for (int i = step > 0 ? 0 : C.n - 1; i >= 0 && i < C.n && n < most; i += step) {
         const CrowdOne * o = &one_[i];
-        const float dx = o->p[0] - eye[0], dz = o->p[2] - eye[2], dy = o->p[1] + o->size - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);
+        const float * p_ = o->pit ? (const float *)o->guest : o->p;             // (in a pit they're where they've run to)
+        const float dx = p_[0] - eye[0], dz = p_[2] - eye[2], dy = p_[1] + o->size - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);
         if (far < 1.5f)
             continue;
         const float px = k / far, X = cam->cx + (dx * right[0] + dy * right[1] + dz * right[2]) * px, Y = cam->cy - (dx * up[0] + dy * up[1] + dz * up[2]) * px, r = 1.45f * o->size * px;
@@ -534,7 +723,7 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
             WHY(1);
             continue;
         }
-        if (in_the_way(&way, o->p[0], o->p[1], o->p[2], o->size)) {
+        if (in_the_way(&way, p_[0], p_[1], p_[2], o->size)) {
             WHY(2);
             continue;
         }
@@ -544,7 +733,7 @@ static void ones_draw(const Band3DDraw * cam, const CrowdLook * look, const floa
     CrowdLook with = *look;
     const bool aloft = surf_now(&with);
     shafts_find(&with);
-    pit_now(look);
+    pit_now(&with);
     if (aloft && n < MAXQ) {
         const float dx = surfer.p[0] - eye[0], dz = surfer.p[2] - eye[2], dy = surfer.p[1] - eye[1], far = -(dx * back[0] + dy * back[1] + dz * back[2]);
         // (nobody lies across the lens, or across whoever the shot's on)

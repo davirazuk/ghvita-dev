@@ -368,6 +368,8 @@ static void go(int s)
     if (s != S_PLAY)
         outro_t = -1;           // a song's closing moment never carries over
     songs_flush();              // tier estimates made on the last screen go into the library file
+    if (screen == S_RESULTS && s != S_RESULTS && game_after_on())
+        game_stop();            // (left some other way)
     screen = s;
     screen_t = mix_t = now_s;
     screen_frames = 0;
@@ -1776,7 +1778,7 @@ static void update_screen(void)
     gfx_rect(180, 150, 600, 4, RGBA(215, 40, 25, 255));
     menu_want0 = 180, menu_want1 = 780, menu_alone = true;          // (held upright: the panel across the screen)
     font_draw_shadow(TITLE_FONT, "NEW BUILD AVAILABLE", SCREEN_W / 2, 170, 40, RGBA(255, 224, 145, 255), ALIGN_CENTER);
-    snprintf(t, sizeof(t), "Guitar Hero: Stage Dive build %d", update_version());
+    snprintf(t, sizeof(t), "Stage Dive build %d", update_version());
     font_draw_shadow(res.ui, t, SCREEN_W / 2, 232, 24, RGBA(245, 225, 190, 255), ALIGN_CENTER);
     int64_t done, total;
     update_progress(&done, &total);
@@ -5080,7 +5082,7 @@ static void download_screen(void)
         } else
             snprintf(t, sizeof(t), "%s", free_t);
         snprintf(room_t, sizeof(room_t), "%.99s", t);
-        font_draw_shadow(res.ui, t, 936, 68, 20, room < (200LL << 20) ? RGBA(255, 120, 100, 255) : RGBA(190, 230, 190, 255),
+        font_draw_shadow(res.ui, t, 936, ui_new() ? 57 : 68, ui_new() ? 16 : 20, room < (200LL << 20) ? RGBA(255, 120, 100, 255) : RGBA(190, 230, 190, 255),
                          ALIGN_RIGHT);
     }
     // what's downloading
@@ -8489,8 +8491,12 @@ static void replays_screen(void)
 
 static bool results_table;          // the results are on who came where (several players), not on this one's own run
 
+static int result_song_pct;          // how far into the song it was over
+
 static void finish_song(int how)
 {
+    int notes_pct;
+    game_status(&result_song_pct, &notes_pct);
     result = game_result();
     result_arc = game_arcade_lanes();
     result_arc_solo = game_arcade_solo();
@@ -8627,7 +8633,9 @@ static void finish_song(int how)
     result_ach_n = achieve_check(&ap, result_ach, 6);
     for (int i = 0; i < result_ach_n && i < 6; i++)
         plat_log("achievement: %s", achieve_get(result_ach[i])->name);
-    game_stop();
+    // (its stage goes on behind the results, where it can: after.inc. Then it's let go of when they're left)
+    if (mp_round || result_duo || result.versus || result.battle || faceoff || plat_below() > 0 || !game_after(how == GAME_FAILED))
+        game_stop();
     if (how == GAME_DONE) {
         sound_play(res.snd[SND_CHEER1 + rand() % 3], cfg.crowd_vol * 0.1f, false);
         sound_play(res.snd[SND_APPLAUSE], cfg.crowd_vol * 0.08f, false);
@@ -8759,10 +8767,11 @@ static void play_screen(void)
         float k = (float)((now_s - outro_t) / 1.0);
         k = k > 1 ? 1 : k;
         gfx_2d();
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, (int)(200 * k * k)));
+        if (!game_after_soon())         // (the stage goes on behind the results: nothing to go dark for)
+            gfx_rect(0, 0, SCREEN_W, SCREEN_H, RGBA(0, 0, 0, (int)(200 * k * k)));
         float sz = 64 + 20 * (1 - (k < 0.2f ? k / 0.2f : 1));
         int bs = game_battle_state();
-        font_draw_shadow(res.title, bs == 1 ? "YOU WIN!" : bs ? "TIME'S UP!" : "SONG COMPLETE!", SCREEN_W / 2, 200, sz,
+        font_draw_shadow(res.title, bs == 1 ? "YOU WIN!" : bs ? "TIME'S UP!" : game_after_soon() ? "YOU ROCK!" : "SONG COMPLETE!", SCREEN_W / 2, 200, sz,
                          fade_alpha(RGBA(255, 220, 120, 255), k < 0.15f ? k / 0.15f : 1), ALIGN_CENTER);
         gfx_end();
     }
@@ -9458,6 +9467,132 @@ static void window_question(void)
     font_draw_fit(res.ui, "Play with Guitar Hero 3's from now on?", SCREEN_W / 2, 306, 26, 724, RGBA(255, 225, 150, 255), ALIGN_CENTER);
 }
 
+// The results with the band beside them: all there is to say of the run down the left, and the stage whole on the right (game_after_draw). Each line comes in after the one over it, the stars land one by one
+static void results_beside(Song * s)
+{
+#ifndef __vita__
+    if (getenv("GHV_BARESTAGE")) {          // tests: the stage alone
+        gfx_end();
+        return;
+    }
+#endif
+    const float X = 26, Y = 22, W = 498, H = 446, in = (float)((now_s - screen_t) / 0.45), e0 = in >= 1 ? 1 : 1 - (1 - in) * (1 - in) * (1 - in);
+    const float dx0 = -(W + 60) * (1 - e0), L = X + 24 + dx0, R = X + W - 24 + dx0;
+    const bool lost = result.failed;
+    const uint32_t red = RGBA(255, 92, 72, 255), sub_ = RGBA(196, 200, 212, 255), val = RGBA(255, 238, 200, 255);
+    {
+        // (the stage a little darker towards them, with no edge to it)
+        const float over = gfx_over_x(), q[4][3] = {{-over, 0, 0}, {X + W + 190, 0, 0}, {X + W + 190, SCREEN_H, 0}, {-over, SCREEN_H, 0}}, uv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        const uint32_t d = RGBA(0, 0, 0, (int)(150 * e0)), n = RGBA(0, 0, 0, 0), c[4] = {d, n, n, d};
+        gfx_tex(NULL);
+        gfx_quad(q, uv, c);
+    }
+    sheet_k = 0.90f;
+    stm_sheet(X + dx0, Y, W, H, 0);
+    sheet_k = 1;
+    gfx_rect(X + dx0, Y, 4, H, lost ? RGBA(214, 52, 38, 255) : RGBA(255, 186, 60, 255));
+    // the song, its cover beside its name
+    draw_cover(art_for == sel ? art : NULL, R - 92, Y + 18, 92);
+    char t[160];
+    font_draw_shrink(TITLE_FONT, lost ? "SONG FAILED" : s ? s->name : "", L, Y + 16, 40, 0.55f, W - 156, lost ? red : WHITE, ALIGN_LEFT);
+    if (s) {
+        snprintf(t, sizeof(t), AS_IS "%s  -  %s", s->name, s->artist);
+        font_draw_fit(res.ui, lost ? t : s->artist, L, Y + 62, 19, W - 156, STC_INFO, ALIGN_LEFT);
+    }
+    if (result_arc)
+        snprintf(t, sizeof(t), "Arcade %d-Lane%s  %s", result_arc, result_arc_solo ? " Solo Mix" : "", diff_name(result.diff));
+    else
+        snprintf(t, sizeof(t), "%s  %s", part_name(result.part), diff_name(result.diff));
+    font_draw_fit(res.ui, t, L, Y + 88, 17, W - 156, sub_, ALIGN_LEFT);
+    float y = Y + 124;
+    if (!lost) {
+        const float a = (float)((now_s - screen_t - 0.35) / 1.2);
+        int shown = a <= 0 ? 0 : (int)(a * result.stars + 0.999f);
+        shown = shown > result.stars ? result.stars : shown;
+        static int ticked;
+        static double ticked_for;
+        if (ticked_for != screen_t)
+            ticked_for = screen_t, ticked = 0;
+        if (shown > ticked && shown < 6) {
+            ticked = shown;
+            sound_play(res.snd[SND_STAR], 0.35f, false);
+        }
+        draw_stars(shown >= 6 || (result.stars >= 6 && a >= 1) ? 6 : shown, L - 4, y - 4, 50);
+        if (result.rank[0] && result.part != PART_VOCALS && a >= 1) {
+            const float k = fminf(1, (a - 1) / 0.16f), size = 62 * (1.8f - 0.8f * k);
+            const uint32_t rc = result.rank[0] == 'S' ? RGBA(255, 214, 70, 255) : result.rank[0] == 'A' ? RGBA(120, 230, 130, 255) : result.rank[0] == 'F' ? red : RGBA(220, 220, 230, 255);
+            font_draw_shadow(TITLE_FONT, result.rank, R - 30, y - 8 - (size - 62) / 2, size, fade_alpha(rc, k), ALIGN_CENTER);
+        }
+    } else {
+        // how far they got: what's missing says more than a row of dark stars
+        const int song_pct = result_song_pct;
+        snprintf(t, sizeof(t), "You got through %d%% of it", song_pct);
+        font_draw_fit(res.ui, t, L, y - 2, 22, W - 48, val, ALIGN_LEFT);
+        gfx_rect(L, y + 30, R - L, 6, RGBA(255, 255, 255, 30));
+        gfx_rect(L, y + 30, (R - L) * song_pct / 100 * (in > 1 ? 1 : in < 0 ? 0 : in), 6, red);
+    }
+    y += 58;
+    ResultRow rows[6];
+    const int nrows = results_rows(rows);
+    for (int i = 0; i < nrows; i++, y += 29) {
+        float a = (float)((now_s - screen_t - 0.45 - i * 0.07) / 0.3);
+        a = a < 0 ? 0 : a > 1 ? 1 : a;
+        const float e = 1 - (1 - a) * (1 - a) * (1 - a), dx = -22 * (1 - e);
+        if (a <= 0)
+            continue;
+        if (!(i & 1))
+            gfx_rect(L - 10, y - 2, R - L + 20, 28, RGBA(255, 255, 255, (int)(9 * e)));
+        font_draw_fit(res.ui, rows[i].label, L + dx, y, 23, 210, fade_alpha(sub_, e), ALIGN_LEFT);
+        font_draw_fit(res.ui, rows[i].value, R + dx, y, 23, 250, fade_alpha(val, e), ALIGN_RIGHT);
+    }
+    if (result.timed && !results_history && result.part != PART_VOCALS) {
+        const int all = result.early + result.on_time + result.late;
+        if (all) {
+            const float w = R - L, e1 = w * result.early / all, o = w * result.on_time / all;
+            gfx_rect(L, y, e1, 4, RGBA(110, 170, 255, 255));
+            gfx_rect(L + e1, y, o, 4, RGBA(110, 220, 120, 255));
+            gfx_rect(L + e1 + o, y, w - e1 - o, 4, RGBA(255, 150, 90, 255));
+        }
+    }
+    results_foot(L, R - L, Y + 372, (L + R) / 2, nrows);
+    // what there is to be proud of, one under the other over the stage
+    float ty = 30;
+    #define PROUD(text, col, size) do { font_draw_shadow(TITLE_FONT, text, SCREEN_W - 30, ty, size, col, ALIGN_RIGHT); ty += (size) + 8; } while (0)
+    if (result_best)
+        PROUD("NEW BEST!", RGBA(120, 220, 255, 255), 36);
+    if (result_medal) {
+        snprintf(t, sizeof(t), "%s MEDAL!", medal_names[result_medal]);
+        PROUD(t, medal_cols[result_medal], 30);
+    }
+    for (int i = 0; i < result_ach_n && i < 3; i++) {
+        snprintf(t, sizeof(t), "UNLOCKED: %s", achieve_get(result_ach[i])->name);
+        PROUD(t, RGBA(255, 210, 90, 255), 20);
+    }
+    if (result_slowed || (result_faster && !result_daily)) {
+        snprintf(t, sizeof(t), "SONG SPEED %d%%", result_slowed ? result_slowed : result_faster);
+        PROUD(t, RGBA(255, 180, 100, 255), 22);
+        if (result_slowed)
+            PROUD("Not saved", RGBA(255, 190, 140, 255), 18);
+    }
+    if (result_daily) {
+        PROUD("DAILY SONG DONE", RGBA(130, 230, 130, 255), 24);
+        snprintf(t, sizeof(t), "%d day%s in a row", daily_streak(), daily_streak() == 1 ? "" : "s");
+        PROUD(t, RGBA(170, 235, 170, 255), 18);
+    }
+    #undef PROUD
+    const char * help[10] = {"btn_cross", "Continue"};
+    int nh = 2;
+    if (s && !rogue_back)
+        help[nh++] = "btn_triangle", help[nh++] = "Retry";
+    if (results_can_practice())
+        help[nh++] = "btn_square", help[nh++] = "Practice it";
+    if (result_replay)
+        help[nh++] = "btn_start", help[nh++] = "Replay";
+    help_bar(help, nh);
+    draw_toast();
+    gfx_end();
+}
+
 static void results_screen(void)
 {
     Song * s = songs_get(sel);
@@ -9476,6 +9611,10 @@ static void results_screen(void)
         }
         pressed = 0;
     }
+    // (the stage behind them goes with them, before anything else is begun)
+    if (game_after_on() && ((pressed & (BTN_CROSS | BTN_CIRCLE)) || ((pressed & BTN_SQUARE) && s && results_can_practice()) || ((pressed & BTN_START) && s && result_replay) ||
+                            ((pressed & BTN_TRIANGLE) && s && !rogue_back)))
+        game_stop();
     if ((pressed & (BTN_CROSS | BTN_CIRCLE)) && (faceoff == 1 || faceoff == 3)) {
         // a face-off's turn is over: on to the hand-over, or the verdict
         ui_sound(SND_UI_SELECT);
@@ -9568,6 +9707,13 @@ static void results_screen(void)
     }
     if (s && art_for != sel)
         load_art(s);                    // (the cover: it came up as the logo's placeholder)
+    if (game_after_on()) {
+        game_after_draw();              // (the stage itself, and the band on it)
+        gfx_2d();
+        gfx_enter(0, 1, 1, false);
+        results_beside(s);
+        return;
+    }
     gfx_begin(0, 0, 0);
     gfx_2d();
     menu_back(WHITE);                   // (each style's own ground, as every other menu)
@@ -9854,6 +10000,7 @@ static void tour_next(void)
         tour_slot = first_unplayed();
 }
 
+#define TOUR_FACE (ui_new() ? res.display : res.ui)       // (its rows as the song list's)
 static void tour_screen(void)
 {
     bool leg_open = tour_leg_open(tour_leg);
@@ -9925,9 +10072,9 @@ static void tour_screen(void)
     banner("TOUR");
     char t[120];
     snprintf(t, sizeof(t), "%d", tour_stars());
-    font_draw_shadow(TITLE_FONT, t, 886, 14, 44, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
+    font_draw_shadow(TITLE_FONT, t, 886, ui_new() ? 11 : 14, ui_new() ? 38 : 44, RGBA(255, 236, 190, 255), ALIGN_RIGHT);
     gfx_sprite(atlas_get(res.hud, "hud_star_on"), 892, 14, 42, 42, WHITE);
-    font_draw_shadow(res.ui, tour_rank(), 932, 60, 24, RGBA(230, 225, 215, 255), ALIGN_RIGHT);
+    font_draw_shadow(res.ui, tour_rank(), 932, ui_new() ? 52 : 60, ui_new() ? 18 : 24, RGBA(230, 225, 215, 255), ALIGN_RIGHT);      // (over the header's line, not across it)
     // the leg and its gigs
     panel(20, 92, 396, 404);
     snprintf(t, sizeof(t), "%s  %d of %d", tour_leg_name(tour_leg), tour_leg + 1, TOUR_LEGS);
@@ -9940,7 +10087,7 @@ static void tour_screen(void)
         if (on)
             select_bar(30, y - 6, 376, 50, tour_in_set ? RGBA(150, 150, 150, 255) : WHITE);
         const char * title = res_venue_title(tour_zone(tour_leg, g));
-        font_draw_fit(res.ui, leg_open ? title : "???", 56, y + 2, 28, 250,
+        font_draw_fit(TOUR_FACE, leg_open ? title : "???", 56, y + 2, 28, 250,
                       on ? RGBA(255, 230, 150, 255) : leg_open ? RGBA(205, 200, 195, 255) : RGBA(100, 95, 90, 255),
                       ALIGN_LEFT);
         int have = tour_gig_stars(tour_leg, g);
@@ -9968,7 +10115,7 @@ static void tour_screen(void)
             if (i == TOUR_ENCORE)
                 font_draw(res.ui, tour_gig == TOUR_GIGS - 1 ? "BOSS BATTLE" : "ENCORE", 900, y - 2, 18,
                           tour_gig == TOUR_GIGS - 1 ? RGBA(255, 120, 90, 255) : RGBA(255, 200, 120, 255), ALIGN_RIGHT);
-            font_draw_fit(res.ui, locked ? "???" : s ? s->name : "(no longer in the library)", 466, y, 28, 330, c,
+            font_draw_fit(TOUR_FACE, locked ? "???" : s ? s->name : "(no longer in the library)", 466, y, 28, 330, c,
                           ALIGN_LEFT);
             if (s && !locked)
                 font_draw_fit(res.ui, s->artist, 466, y + 30, 20, 330, on ? RGBA(255, 240, 215, 255) : RGBA(175, 170, 165, 255),
@@ -10016,14 +10163,14 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_DRIVE, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_PHONEFULL, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_OWN, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_PHONEFULL, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_OWN, O_SPREFILL, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 12, OPT_TAB_MAX = 24 };
 static const char * opt_tab_names[OPT_TABS] = {"GENERAL", "GAMEPLAY", "MODIFIERS", "CALIBRATION", "CONTROLS", "HUD & MENUS", "HIGHWAY", "STAGE", "GRAPHICS", "SOUND", "SINGING", "LIBRARY"};
 static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_LANG, O_SETUP, O_UPDATES, O_RESET, -1},
-    {O_SPEED, O_WINDOW, O_SPAM, O_ENGINE, O_ARCADE, O_EASYSUS, O_AUTOREPRESS, O_COUNTIN, O_COUNTDOWN, O_GHOST, O_RIVAL, -1},
+    {O_SPEED, O_WINDOW, O_SPAM, O_SPREFILL, O_ENGINE, O_ARCADE, O_EASYSUS, O_AUTOREPRESS, O_COUNTIN, O_COUNTDOWN, O_GHOST, O_RIVAL, -1},
     {O_SONGSPEED, O_NOFAIL, O_TAPS, O_HARDROCK, O_SUDDEN, O_VANISH, -1},          // (GET READY's, in its order)
     {O_CALA, O_CALV, O_OWN, O_OFFSET, O_VOFFSET, O_HWLAT, -1},
     {O_CONTROLLERS, O_KEYMAP, O_STRUM, O_TOUCHFRETS, O_LAYOUT, O_HAPTICS, O_LEFTY, O_TILT, O_REAR, O_DRUMKEYS, O_FIVEPADS, O_DOUBLEKICK, -1},
@@ -10377,7 +10524,7 @@ static void option_text(int i, char * name, char * value, size_t n)
     case O_LIVE: strcpy(name, "Live accuracy"); snprintf(value, n, "%s", cfg.live_stats ? "On" : "Off"); break;
     case O_LIGHTFX: strcpy(name, "Effects"); snprintf(value, n, "%s", cfg.light_fx ? "Fewer" : "All"); break;
     case O_FRAMERATE: strcpy(name, "Frame rate"); snprintf(value, n, "%d fps", cfg.frame_rate == 30 ? 30 : 60); break;
-    case O_STILLCAM: strcpy(name, "Camera"); snprintf(value, n, "%s", cfg.still_camera || cfg.stage_only ? "Whole stage" : "Cuts and close-ups"); break;
+    case O_STILLCAM: strcpy(name, "Camera"); snprintf(value, n, "%s", cfg.still_camera || cfg.stage_only ? "Whole stage" : cfg.cut_style ? "Like World Tour" : "Like Guitar Hero 3"); break;
     case O_BACKDROP: {
         static const char * const bn[3] = {"Venue and band", "Song's cover art", "Dark"};
         strcpy(name, "Song background");
@@ -10456,6 +10603,10 @@ static void option_text(int i, char * name, char * value, size_t n)
         break;
     case O_FIVEPADS: strcpy(name, "Drum pads"); snprintf(value, n, "%s", cfg.five_pads ? "Five, as Stage Dive" : "As charted"); break;
     case O_SCREENS: strcpy(name, "Cover art screens"); snprintf(value, n, "%s", cfg.stage_screens ? "On" : "Off"); break;
+    case O_SPREFILL:        // (the other windows always fill it)
+        strcpy(name, "Star Power while it's on");
+        snprintf(value, n, "%s", cfg.hit_window < 4 || cfg.sp_refill ? "Fills up" : "Doesn't fill");
+        break;
     case O_SPAM:            // (only Guitar Hero 3's windows have the rule; a finger on glass never does)
         strcpy(name, "Fast repeated notes");
         snprintf(value, n, "%s", cfg.hit_window < 4 || cfg.spam_help ? "Keep hitting" : "Every note counts");
@@ -10741,7 +10892,12 @@ static void change_option(int i, int d)
     case O_WINDOW: cfg.hit_window = (cfg.hit_window + d + 6) % 6; break;
     case O_LIGHTFX: cfg.light_fx = !cfg.light_fx; break;
     case O_FRAMERATE: cfg.frame_rate = cfg.frame_rate == 30 ? 60 : 30; break;
-    case O_STILLCAM: cfg.still_camera = cfg.stage_only = !(cfg.still_camera || cfg.stage_only); break;
+    case O_STILLCAM: {
+        const int at = ((cfg.still_camera || cfg.stage_only ? 2 : cfg.cut_style) + (d < 0 ? 2 : 1)) % 3;
+        cfg.still_camera = cfg.stage_only = at == 2;
+        cfg.cut_style = at == 1;
+        break;
+    }
     case O_BACKDROP: cfg.backdrop = (cfg.backdrop + d + 3) % 3; break;
     case O_RATINGS: cfg.hit_ratings = (cfg.hit_ratings + d + 3) % 3; break;
     case O_HWLEN: cfg.hw_length = (cfg.hw_length + d + 3) % 3; break;
@@ -10778,6 +10934,7 @@ static void change_option(int i, int d)
     case O_PROGRESS: cfg.no_progress = !cfg.no_progress; break;
     case O_CUPS: cfg.cup_skin = !cfg.cup_skin; break;
     case O_SPAM: cfg.spam_help = !cfg.spam_help; break;
+    case O_SPREFILL: cfg.sp_refill = !cfg.sp_refill; break;
     case O_PHONEFULL: plat_phone_full(plat_phone_full(-1) != 1); break;
     case O_AUTOREPRESS: cfg.auto_repress = !cfg.auto_repress; break;
     case O_FLATNOTES: cfg.flat_notes = !cfg.flat_notes; break;
@@ -11138,7 +11295,7 @@ static void options_screen(void)
     static const char * about[O_COUNT] = {
         "How fast the notes come down the highway.",
         "The highway's look, from Guitar Hero 2, 3, Stage Dive and Metallica.",
-        "The stage behind the highway: Guitar Hero: Stage Dive's venues, lit up with the music.",
+        "The stage behind the highway: Stage Dive's venues, lit up with the music.",
         "Stage Dive's band on the venue's stage. Turn it off if a song runs slow.",
         "Sing into the mic over any instrument, when the song has vocals. Headphones help.",
         "What difficulty the vocals you sing along to are judged at. Your instrument keeps its own.",
@@ -11153,7 +11310,7 @@ static void options_screen(void)
         "The volume of misses, Star Power and menu sounds.",
         "The volume of the crowd.",
         "Shows the frame rate during a song.",
-        "Stage Dive's view, closer with bigger gems, or higher to read further ahead.",
+        "Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.",
         "Lower it to see more of the stage through the highway.",
         "Darken the stage if the lights make the notes hard to read.",
         "The screen flash of Star Power, and the highway's rails on a mistake.",
@@ -11173,9 +11330,8 @@ static void options_screen(void)
         "The song's cover on two screens hanging over the stage.",
         "A thin line along the top edge showing how far through the song you are.",
         "The look of the cups at the end of the highway.",
-        [O_WINDOW] = "Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.",
-        [O_CAMERA] = "Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.",
         [O_PHONEFULL] = "Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.",
+        [O_SPREFILL] = "Fills up, as World Tour and the games after it: phrases and the whammy make it last longer. In Guitar Hero 3 nothing fills it till it's over. Only with the Guitar Hero 3 timing windows: the others always fill it.",
         [O_SPAM] = "Guitar Hero 3 wants every note of a fast run hit. Or keep hitting, and the run plays along.",
         [O_AUTOREPRESS] = "Green, red over it, green again: the green plays by itself even with red still down.",
         "Lying on the neck, turned with the lanes, or standing up facing you.",
@@ -11190,11 +11346,11 @@ static void options_screen(void)
         "Counts the songs whose audio isn't shrunk to Opus yet; once more shrinks them, right on this device.",
         "GHOST +1200: how far ahead (or behind) your best run on the chart you were at this point.",
         "How good the computer rival is in a battle ({T} on GET READY).",
-        "How early or late a note can be hit: Normal 85 ms, Strict 70, Lenient 110, Pro 55, or GH3's own 116 early / 100 late.",
+        "Guitar Hero 3's (116 early, 100 late) is the strict one: press where there's no note and the streak's gone. Normal 85 ms, Strict 70, Lenient 110 and Pro 55 let it go.",
         "Fewer: no hit rings, Star Power glitter, smoke, back light on the band, lasers or sparks. For a steadier frame rate.",
         "The song's speed. Below 100% the run isn't saved (scores, medals, the tour); practice has its own speed.",
         "30 fps draws every other frame and saves power; your buttons are still read 60 times a second, so timing stays exact.",
-        "Cuts from shot to shot and close up on whoever's playing, or stays back with the whole stage in the picture (loads quicker too).",
+        "Like Guitar Hero 3: on the band, each shot held a while. Like World Tour: twice as quick, and out over the crowd more. Whole stage: one shot, from far back (it loads quicker too). Songs with cuts of their own keep those.",
         "Full: everything. Balanced: fewer effects. Battery: fewer effects, 30 fps and the whole stage in one shot.",
         "Behind the highway: the venue with the band, the song's cover art, or plain dark.",
         "PERFECT (25 ms), GREAT (50 ms) or GOOD over the strikeline as you hit. With ms adds how early (-) or late (+).",
@@ -11214,7 +11370,7 @@ static void options_screen(void)
         [O_UPDATES] = "Looks for a newer version when you're in the menus, and asks before it does anything.",
 #endif
         [O_FULL] = "The whole screen or a window. F11 does it too, at any time.",
-        [O_PICTURE] = "How fine the picture is and how many a second your TV is sent. Takes effect the next time you start the game.",
+        [O_PICTURE] = "How fine the picture is and how many a second, from the next start. 120 needs the PS5's own 120 Hz Output on (Settings, Screen and Video) and a TV that takes it.",
         [O_SMOOTH] = "Smooths the staircase along slanted edges. More is cleaner and harder on the graphics card. Takes effect the next time you start the game.",
         [O_MIC] = "Which microphone you sing into, when there's more than one.",
         [O_DRIVE] = "Where the songs you download are put. The ones on the other are played all the same; those on the drive need it plugged in as the game starts.",
@@ -13043,6 +13199,13 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "Win or fail, the stage goes on behind your results. With World Tour's disc imported on a computer, the band celebrates, or falls out over it.",
+        "A held note is one straight bar that swells as you work the whammy, as in Guitar Hero 3.",
+        "The stage's camera stays with the band, as Guitar Hero 3's does. World Tour's way is in Options, Stage.",
+        "Follow spots on the band, and a song with a light show of its own plays all of it: its colours, its spots and its fire.",
+        "On a PS5 songs load up to four seconds sooner, with no holes in their sound, and the notes reach the line together with it.",
+        "Star Power fills up while you're using it again. Guitar Hero 3's way, where it doesn't, is in Options, Gameplay.",
+        "With a button kept down, only the note's own buttons play the next one. And going down the neck, the finger before has a moment to let go.",
         "The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.",
         "The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.",
         "Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.",
@@ -15461,9 +15624,18 @@ int main(void)
         // the player's own World Tour disc image left where a download goes: its venues and band converted for this
         // game, once a version of the importer (an update with a better one converts them again)
         disc_unpack_bake(GHV_BUILD);
+#ifndef __vita__
+        if (getenv("GHV_ENDSFROM")) {       // (tests, and the same for a device that has no disc drive of its own to read: how the band wins and loses alone, from that disc, and out)
+            const bool got = disc_ends_import(getenv("GHV_ENDSFROM"), NULL);
+            plat_log("ends: %s", got ? "there" : "none");
+            exit(got ? 0 : 1);
+        }
+#endif
         char iso[600];
         if (disc_find(iso, sizeof(iso))) {
             disc_ui_import(iso);        // (World Tour's menu pieces and fonts, once)
+            if (!disc_ends_there())
+                disc_ends_import(iso, disc_progress);       // (and how its band wins and loses: an import from before they were taken)
             res_wt_fonts();
             if (!disc_import_current())
                 disc_run(iso);

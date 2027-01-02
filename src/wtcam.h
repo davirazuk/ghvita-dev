@@ -47,11 +47,13 @@ void wtcam_song(const Chart * c, uint32_t seed, const Range * solos, int nsolos,
                 int player);   // player: the member the player is (0 drums, 1 vocals, 2 guitar, 3 bass)
 // who's busiest every half second of the song (0 drums, 1 singer, 2 guitar, 3 bass, -1 nobody): the next wtcam_song's
 // cuts lean on their shots. Before wtcam_song
+void wtcam_over(double t, bool lost, double first);     // the song's over at t: the venue's shots for a win or a loss, and the band's, for as long as it goes on
+void wtcam_style(bool gh3);             // who cuts a song with no cuts of its own: Guitar Hero 3 (the default) or World Tour
 void wtcam_follow(bool on);     // Arcade: wtcam_busy says whose part the chart is on; the shots follow it
 void wtcam_busy(const int8_t * who, int n);
 // a World Tour song's own camera notes over the cuts wtcam_song made (its intro kept)
 void wtcam_song_own(const uint32_t * at, const uint8_t * notes, int n, double last_note, double rings_till);
-double wtcam_want(double t0, double t1, int who);   // a cut some time from t0 to t1, on them (-1 nobody in particular, -2 all of them from far off): somebody's about to do something else. When; -1: there's no room
+double wtcam_want(double t0, double t1, int who, int of);   // a cut some time from t0 to t1, on them (-1 nobody in particular, -2 all of them from far off), since `of` changes then (-1: everybody): somebody's about to do something else. When; -1: there's no room
 int wtcam_cuts(void);                   // how many the song has
 double wtcam_next(double t);            // when the picture cuts next after t, seconds (1e9: not again)
 bool wtcam_view(double t, WtView * out);

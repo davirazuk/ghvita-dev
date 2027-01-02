@@ -5,6 +5,7 @@
 #include <stdint.h>
 
 typedef struct Decoder Decoder;
+void dec_there(const Decoder * d, int * read, int * at);       // (for the log) KB of its file there, and where it is in it
 void dec_whole(bool on);        // the next dec_opens read an Ogg file whole into memory (a song's stems: no card reads mid-song)
 
 Decoder * dec_open(const char * path);

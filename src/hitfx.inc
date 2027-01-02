@@ -168,6 +168,8 @@ static float string_off(int l, float z, float end, uint32_t holding, float * lit
     const float k = (float)(G.t - G.flame_t[l]);
     const bool on = (holding & (1u << l)) != 0;
     *lit = on ? 0.8f : k >= 0 && k < 0.5f ? expf(-k / 0.12f) : 0;
+    if (on && !old_road())
+        return 0;                       // (straight, under the bar that lies on it: shaking by itself it came out at the bar's sides)
     if (cfg.no_wobble || *lit < 0.02f)
         return 0;
     const float n = z / end * 3.14159265f, a = (on ? 0.030f + 0.05f * G.whammy : 0.062f * *lit);

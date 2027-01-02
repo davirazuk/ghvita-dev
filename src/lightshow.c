@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "disc.h"
 #include "lightshow.h"
 #include "band3d.h"
@@ -82,9 +83,18 @@ static struct {
     int mood_now, step_now, quality_now, at[LS_MOODS];
     bool strobe_dark;
     int snap_now;               // the snapshot last played
-    LsBeam beams[NH];
+    LsBeam beams[NH + 4];
     int nbeams;
+    // a colour over the whole show (LightShow_OverrideColor: the song's own script asks for it), how far it's in, and the venue's own for each name
+    float over[3], over_k;
+    bool over_on;
+    float named[8][3];
+    // the follow spots: on each of the band, by how much, and what the lamp at the back of the hall sees of them
+    struct { float k, want, col[3], at[3], from[3]; } follow[4];
 } ls;
+
+enum { LC_RED, LC_ORANGE, LC_YELLOW, LC_GREEN, LC_BLUE, LC_PURPLE, LC_MAGENTA, LC_WHITE };
+static const char * const colour_names[8] = {"red", "orange", "yellow", "green", "blue", "purple", "magenta", "white"};
 
 static void snaps_free(void)
 {
@@ -141,6 +151,8 @@ bool ls_load(const char * zone)
     // the moods name their snapshots by key, which come after them: kept to resolve at the end
     static uint32_t mkeys[LS_MOODS][3][NMS];
     memset(mkeys, 0, sizeof(mkeys));
+    static const float usual[8][3] = {{1, 0.05f, 0.03f}, {0.97f, 0.50f, 0.16f}, {0.99f, 0.86f, 0.22f}, {0.20f, 0.90f, 0.32f}, {0.08f, 0.48f, 0.97f}, {0.60f, 0.28f, 0.91f}, {0.94f, 0.27f, 1}, {1, 1, 1}};
+    memcpy(ls.named, usual, sizeof(ls.named));
     char line[512];
     Snap * s = NULL;
     int cap_l = 0, cap_h = 0;
@@ -148,6 +160,15 @@ bool ls_load(const char * zone)
         unsigned key;
         int a, b;
         float v[16];
+        if (line[0] == 'C') {
+            char nm[16];
+            if (sscanf(line + 1, "%15s %f %f %f", nm, &v[0], &v[1], &v[2]) == 4)
+                for (int k = 0; k < 8; k++)
+                    if (!strcasecmp(nm, colour_names[k]))
+                        for (int q = 0; q < 3; q++)
+                            ls.named[k][q] = v[q] / 255;
+            continue;
+        }
         if (line[0] == 'L' && ls.nl < NL) {
             Light * L = &ls.light[ls.nl];
             if (sscanf(line + 2, "%x %d %d %f %f %f %f %f %f", &key, &a, &b, &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) == 9) {
@@ -349,6 +370,14 @@ static float heat(float now[3], const float col[3], float k, float up, float dow
     return m;
 }
 
+// a lamp's colour with the song's own over it: as bright as it was
+static void coloured(float c[3])
+{
+    const float m = fmaxf(c[0], fmaxf(c[1], c[2])), k = ls.over_k;
+    for (int q = 0; q < 3; q++)
+        c[q] += (ls.over[q] * m - c[q]) * k;
+}
+
 static void lamps(double t)
 {
     const float dt = (float)(t - ls.shown_t);
@@ -393,6 +422,51 @@ static void lamps(double t)
         for (int c = 0; c < 3; c++)
             B->col[c] = o->col[c] * o->dens;
     }
+    // (the song's colour comes in and goes out in an eighth of a second or so; a follow spot comes up as its shutter's opened)
+    const float in = cut ? 1 : 1 - expf(-dt / 0.09f), iris = cut ? 1 : 1 - expf(-dt / 0.16f);
+    ls.over_k += ((ls.over_on ? 0.88f : 0) - ls.over_k) * in;
+    for (int r = 0; r < 4; r++) {
+        ls.follow[r].k += (ls.follow[r].want - ls.follow[r].k) * iris;
+        if (ls.follow[r].k < 0.02f)
+            continue;
+        LsBeam * B = &ls.beams[ls.nbeams++];
+        float l = 0;
+        for (int c = 0; c < 3; c++)
+            B->pos[c] = ls.follow[r].from[c], B->dir[c] = ls.follow[r].at[c] - B->pos[c], l += B->dir[c] * B->dir[c];
+        l = sqrtf(l > 1e-6f ? l : 1e-6f);
+        for (int c = 0; c < 3; c++)
+            B->dir[c] /= l, B->col[c] = ls.follow[r].col[c] * ls.follow[r].k * 1.35f;
+        // (on past them, into the boards: a beam's drawn fading out over its second half, and this one's brightest where it lands)
+        B->r0 = 0.09f, B->r1 = 1.30f, B->range = l * 1.5f, B->kind = 2;
+    }
+}
+
+// The follow spots: who's in one (0..1 each), where they are (their chest), and where each lamp stands, at the back of the hall. col: NULL, as they come: white, a touch warm
+void ls_follow(const float want[4], const float at[4][3], const float from[4][3], const float * col)
+{
+    for (int r = 0; r < 4; r++) {
+        ls.follow[r].want = want[r];
+        memcpy(ls.follow[r].at, at[r], 12);
+        memcpy(ls.follow[r].from, from[r], 12);
+        for (int c = 0; c < 3; c++)
+            ls.follow[r].col[c] = col ? col[c] : c == 0 ? 1 : c == 1 ? 0.95f : 0.86f;
+    }
+}
+
+float ls_followed(int r, float col[3])
+{
+    if (!ls.ok || r < 0 || r > 3)
+        return 0;
+    memcpy(col, ls.follow[r].col, 12);
+    return ls.follow[r].k;
+}
+
+// a colour over the whole show (LS_*'s names' order: red orange yellow green blue purple magenta white; -1: its own again)
+void ls_colour(int which)
+{
+    ls.over_on = which >= 0 && which < 8;
+    if (ls.over_on)
+        memcpy(ls.over, ls.named[which], 12);
 }
 
 static void blend(double t)
@@ -405,6 +479,8 @@ static void blend(double t)
         LSet * a = &ls.lfrom[i], * b = &ls.lto[i], * o = &ls.lnow[i];
         for (int c = 0; c < 3; c++)
             o->col[c] = a->col[c] + (b->col[c] - a->col[c]) * k;
+        if (ls.over_k > 0.001f && ls.light[i].type != 2)
+            coloured(o->col);
         o->inten = (a->inten + (b->inten - a->inten) * k) * (ls.light[i].type == 2 ? 1 : dark);
         o->a0 = a->a0 + (b->a0 - a->a0) * k;
         o->a1 = a->a1 + (b->a1 - a->a1) * k;
@@ -424,6 +500,8 @@ static void blend(double t)
             o->pos[c] = a->pos[c] + (b->pos[c] - a->pos[c]) * k;
             o->col[c] = a->col[c] + (b->col[c] - a->col[c]) * k;
         }
+        if (ls.over_k > 0.001f)
+            coloured(o->col);
         o->r0 = a->r0 + (b->r0 - a->r0) * k;
         o->r1 = a->r1 + (b->r1 - a->r1) * k;
         o->range = a->range + (b->range - a->range) * k;
@@ -566,6 +644,17 @@ void ls_on(int who, const float p[3], LsOn * o)
         }
         low += v[1] < -0.1f ? l : 0;
     }
+    if (ls.ok && who >= 0 && who < 4 && ls.follow[who].k > 0.02f) {
+        // (the follow spot's: from the crowd's side, over their heads)
+        const float * c = ls.follow[who].col, in = ls.follow[who].k * 0.85f, l = (0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]) * in;
+        float v[3], d = 0;
+        for (int q = 0; q < 3; q++)
+            v[q] = ls.follow[who].from[q] - p[q], d += v[q] * v[q];
+        d = sqrtf(d > 1e-6f ? d : 1e-6f);
+        lum[0] += l;
+        for (int q = 0; q < 3; q++)
+            o->from[0].col[q] += c[q] * in, o->from[0].dir[q] += v[q] / d * l;
+    }
     for (int k = 0; k < 3; k++)
         for (int q = 0; q < 3 && lum[k] > 0; q++)
             o->from[k].dir[q] /= lum[k];
@@ -680,6 +769,10 @@ static struct {
     int mood, step, blend_ms;
     bool strobe;
     bool loaded;
+    bool spots;                     // it says who's in a follow spot
+    uint8_t spot;                   // who is: a bit each
+    int spot_col;                   // and its colour (-1 as it comes)
+    unsigned pyro;                  // jets it's asked for since anybody last looked (ls_song_pyro)
 } sn;
 
 static void norm(const char * s, char * o, int n)
@@ -697,6 +790,42 @@ static void norm(const char * s, char * o, int n)
             o[k++] = (char)(c | 0x20);
     }
     o[k] = 0;
+}
+
+// a script's file, its notes into sn
+static bool sn_read(const char * dir, const char * best)
+{
+    char ip[700], line[400];
+    snprintf(ip, sizeof(ip), "%s%s", dir, best);
+    FILE * f = fopen(ip, "r");
+    if (!f)
+        return false;
+    int cap = 0, ccap = 0;
+    snprintf(sn.file, sizeof(sn.file), "%s", best);
+    while (fgets(line, sizeof(line), f)) {
+        unsigned t, note, len;
+        if (line[0] == 'c' && sscanf(line + 2, "%u %u %u", &t, &note, &len) == 3) {
+            if (sn.nc == ccap) {
+                if (!grow((void **)&sn.ct, (void **)&sn.cnote, ccap ? ccap * 2 : 256, 4, 1))
+                    continue;
+                ccap = ccap ? ccap * 2 : 256;
+            }
+            sn.ct[sn.nc] = t, sn.cnote[sn.nc++] = (uint8_t)note;
+            continue;
+        }
+        if (line[0] != 'l' || sscanf(line + 2, "%u %u %u", &t, &note, &len) != 3)
+            continue;
+        if (sn.n == cap) {
+            if (!grow((void **)&sn.t, (void **)&sn.note, cap ? cap * 2 : 512, 4, 1))
+                continue;
+            cap = cap ? cap * 2 : 512;
+        }
+        sn.t[sn.n] = t, sn.note[sn.n++] = (uint8_t)note;
+        sn.spots = sn.spots || (note >= 91 && note <= 97 && (note & 1));
+    }
+    fclose(f);
+    plat_log("lightshow: the song's own (%s, %d notes, %d camera notes)", best, sn.n, sn.nc);
+    return sn.n > 0 || sn.nc > 0;
 }
 
 static bool sn_try(const char * dir, const char * want_title, const char * want_artist)
@@ -727,45 +856,20 @@ static bool sn_try(const char * dir, const char * want_title, const char * want_
     fclose(idx);
     if (!best[0])
         return false;
-    snprintf(ip, sizeof(ip), "%s%s", dir, best);
-    FILE * f = fopen(ip, "r");
-    if (!f)
-        return false;
-    int cap = 0, ccap = 0;
-    snprintf(sn.file, sizeof(sn.file), "%s", best);
-    while (fgets(line, sizeof(line), f)) {
-        unsigned t, note, len;
-        if (line[0] == 'c' && sscanf(line + 2, "%u %u %u", &t, &note, &len) == 3) {
-            if (sn.nc == ccap) {
-                if (!grow((void **)&sn.ct, (void **)&sn.cnote, ccap ? ccap * 2 : 256, 4, 1))
-                    continue;
-                ccap = ccap ? ccap * 2 : 256;
-            }
-            sn.ct[sn.nc] = t, sn.cnote[sn.nc++] = (uint8_t)note;
-            continue;
-        }
-        if (line[0] != 'l' || sscanf(line + 2, "%u %u %u", &t, &note, &len) != 3)
-            continue;
-        if (sn.n == cap) {
-            if (!grow((void **)&sn.t, (void **)&sn.note, cap ? cap * 2 : 512, 4, 1))
-                continue;
-            cap = cap ? cap * 2 : 512;
-        }
-        sn.t[sn.n] = t, sn.note[sn.n++] = (uint8_t)note;
-    }
-    fclose(f);
-    plat_log("lightshow: the song's own (%s, %d notes, %d camera notes)", best, sn.n, sn.nc);
-    return sn.n > 0 || sn.nc > 0;
+    return sn_read(dir, best);
 }
 
-bool ls_song(const char * title, const char * artist)
+// own: the song's folder ("": none to look in), where it may have a script of its own: show.lsn, as the import writes World Tour's (T and A lines, and "l <ms> <note> <length>" and "c <ms> <note> <length>", in
+// World Tour's numbers: LightShow_NoteMapping, CameraCuts_NoteMapping)
+bool ls_song(const char * title, const char * artist, const char * own)
 {
     free(sn.t);
     free(sn.note);
     free(sn.ct);
     free(sn.cnote);
     memset(&sn, 0, sizeof(sn));
-    sn.mood = -1, sn.blend_ms = -1;
+    sn.mood = -1, sn.blend_ms = -1, sn.spot_col = -1;
+    ls_colour(-1);
     if (!title)
         return false;
     char t[160], a[160];
@@ -773,6 +877,8 @@ bool ls_song(const char * title, const char * artist)
     if (getenv("GHV_LSSONG"))
         title = getenv("GHV_LSSONG"), artist = "";      // (a test: this disc song's show on whatever chart)
 #endif
+    if (own && own[0] && sn_read(own, "show.lsn"))
+        return sn.loaded = true;
     norm(title, t, sizeof(t));
     norm(artist ? artist : "", a, sizeof(a));
     const char * vd = disc_venue_dir();
@@ -791,7 +897,8 @@ bool ls_song_at(double t, int * mood, int * step, bool * strobe)
     uint32_t ms = t < 0 ? 0 : (uint32_t)(t * 1000);
     if (sn.at > 0 && sn.at <= sn.n && sn.t[sn.at - 1] > ms) {
         // (back in time: a restart) from the top
-        sn.at = 0, sn.mood = -1, sn.step = 0, sn.strobe = false;
+        sn.at = 0, sn.mood = -1, sn.step = 0, sn.strobe = false, sn.spot = 0, sn.spot_col = -1, sn.pyro = 0;
+        ls_colour(-1);
     }
     static const int moods[] = {LS_SILHOUETTE, LS_PYRO, LS_RESOLUTION, LS_FALLING, LS_CLIMAX, LS_TENSION, LS_RISING,
                                 LS_EXPOSITION, LS_PRELUDE, LS_WASH, LS_STROBE, LS_FLARE, LS_BLACKOUT, LS_INTRO};   // 71..84
@@ -806,11 +913,41 @@ bool ls_song_at(double t, int * mood, int * step, bool * strobe)
             sn.strobe = !sn.strobe, sn.step++;
         else if (n >= 40 && n <= 53)
             ls.blend_len = times[n - 40];
+        else if (n == 39)
+            ls.blend_len = 0.15;                            // (LightShow_SetTime Default)
+        else if (n >= 61 && n <= 69) {
+            // LightShow_OverrideColor: 69 red, orange, yellow, green, blue, purple, magenta, 62 white, 61 off
+            ls_colour(n == 61 ? -1 : 69 - n);
+        } else if (n >= 90 && n <= 97) {
+            // LightShow_EnableSpotlights: the drummer off and on, the bassist, the guitarist, the singer
+            static const uint8_t who[4] = {0, 3, 2, 1};
+            const int r = who[(n - 90) >> 1];
+            sn.spot = (uint8_t)(n & 1 ? sn.spot | 1u << r : sn.spot & ~(1u << r));
+        } else if (n >= 98 && n <= 105) {
+            // LightShow_SpotlightColor: 105 red .. 98 white
+            sn.spot_col = 105 - n == LC_WHITE ? -1 : 105 - n;
+        } else if (n >= 20 && n <= 37 && sn.t[sn.at - 1] + 250 > ms)
+            sn.pyro |= n >= 32 ? 1 : n >= 28 ? 2 : n >= 24 ? 4 : 8;      // LightShow_PyroEvent: the front row, from above, in the middle, at the back (not ones gone by: a seek)
     }
     if (sn.mood < 0)
         return false;
     *mood = sn.mood, *step = sn.step, *strobe = sn.strobe;
     return true;
+}
+
+// who the song's own script has in a follow spot (a bit each: 1 the drummer, 2 the singer, 4 the guitarist, 8 the bassist) and its colour; -1: it says nothing of them
+int ls_song_spots(const float ** col)
+{
+    *col = sn.spot_col >= 0 ? ls.named[sn.spot_col] : NULL;
+    return sn.loaded && sn.spots ? sn.spot : -1;
+}
+
+// the jets it's asked for since the last time: 1 the front row, 2 from above, 4 the middle, 8 the back
+unsigned ls_song_pyro(void)
+{
+    const unsigned p = sn.loaded ? sn.pyro : 0;
+    sn.pyro = 0;
+    return p;
 }
 
 int ls_song_cams(const uint32_t ** at, const uint8_t ** notes)

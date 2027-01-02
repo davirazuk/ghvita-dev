@@ -8,7 +8,11 @@
 #include "decoder.h"
 #include "plat.h"
 
+#ifdef __vita__
 #define RING_FRAMES 65536               // 1.4 s of 48 kHz stereo per stem
+#else
+#define RING_FRAMES 131072              // 2.7 s: half a megabyte a stem, and a drive that's slow to answer isn't heard
+#endif
 #define LOOK_FRAMES 16000               // how far ahead a stem's level is read (a third of a second)
 #define CHUNK_FRAMES 4096
 #define MAX_MIX 2048
@@ -80,6 +84,8 @@ static volatile int underruns;
 static int underruns_logged;           // the count at the last song's log line
 enum { GAPS = 12 };
 static int64_t gap_at[GAPS];
+static int gap_of[GAPS], gap_idle[GAPS], gap_there[GAPS][2];      // (and whose, how long its decoder had been away or at it, and how much of its file was there: read so far, and where it's read from now, KB)
+static volatile int64_t pass_us[4];     // when each decoder last began a stem
 static int gap_n;
 static float song_speed = 1;            // not 1: the song plays slower and lower, or faster and higher, like a tape (practice)
 static float slow_pos;                  // where the next output frame falls in the slowed buffer
@@ -467,7 +473,7 @@ static void mix(int16_t * out, int frames)
                 if (!previewing) {
                     underruns++;
                     if (gap_n < GAPS && (!gap_n || song_frame - gap_at[gap_n - 1] > AUDIO_RATE / 4))
-                        gap_at[gap_n++] = song_frame;       // (where, for the log: one line for however many stems and buffers it lasted)
+                        gap_of[gap_n] = s, gap_idle[gap_n] = (int)((plat_now_us() - pass_us[s % WORKERS]) / 1000), dec_there(st->dec, &gap_there[gap_n][0], &gap_there[gap_n][1]), gap_at[gap_n++] = song_frame;       // (where, for the log: one line for however many stems and buffers it lasted)
                 }
             }
             float v0 = st->vol * f0 * music_vol * duck_vol, v1 = st->vol_target * fade_vol * music_vol * duck_vol;
@@ -659,6 +665,7 @@ static bool decode_pass(int worker)
             // what the whammy has yet to read stays in the ring behind the mixer
             if (!st->open || st->eof || RING_FRAMES - (st->wpos - st->rpos) < CHUNK_FRAMES + MAX_BEND + 2)
                 continue;
+            pass_us[worker] = plat_now_us();
             int got = 0;
             while (got < CHUNK_FRAMES) {
                 int n = dec_read(st->dec, tmp[worker] + got * 2, CHUNK_FRAMES - got);
@@ -1095,7 +1102,7 @@ void audio_log_cost(void)
                  ur, ur * 512 * 1000.0 / AUDIO_RATE, bend_frames, bend_frames ? (double)bend_us / bend_frames : 0,
                  bend_worst, 512 * 1000000 / AUDIO_RATE);
     for (int i = 0; i < gap_n; i++)
-        plat_log("audio: a gap at %.2f s of the song", (double)gap_at[i] / AUDIO_RATE);
+        plat_log("audio: a gap at %.2f s of the song: stem %d of %d, its decoder at it for %d ms, %d KB of its file read, it's at %d", (double)gap_at[i] / AUDIO_RATE, gap_of[i], stream_count, gap_idle[i], gap_there[i][0], gap_there[i][1]);
     gap_n = 0;
     underruns_logged = underruns;
     bend_us = bend_frames = bend_worst = 0;

@@ -14,6 +14,72 @@
 
 #define SRC_FRAMES 4096                 // the resampler's window of source frames
 
+// A file's bytes straight into their place, from wherever in it. An unbuffered FILE did that, and on the PS5, whose C library is an old FreeBSD's, that's a call of the system for every byte: half a second to open
+// each of a song's stems, whatever their size (eighteen songs of its own log, to the tenth), the rest of them read more slowly than some are played, which was a hole or two in the sound of every song
+// with more than one of them, and 2.8 s for the game's own sounds
+#if defined(_WIN32) || defined(__vita__) || defined(__EMSCRIPTEN__)
+typedef FILE * Raw;
+#define RAW_NO NULL
+
+static Raw raw_open(const char * path)
+{
+    FILE * f = fopen(path, "rb");
+    if (f)
+        setvbuf(f, NULL, _IONBF, 0);    // (newlib's own buffer is a kilobyte)
+    return f;
+}
+
+static long raw_size(Raw f)
+{
+    return fseek(f, 0, SEEK_END) == 0 ? ftell(f) : 0;
+}
+
+static size_t raw_at(Raw f, size_t at, void * to, size_t n)
+{
+    return fseek(f, (long)at, SEEK_SET) == 0 ? fread(to, 1, n, f) : 0;
+}
+
+static void raw_close(Raw f)
+{
+    fclose(f);
+}
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+typedef int Raw;
+#define RAW_NO (-1)
+
+static Raw raw_open(const char * path)
+{
+    return open(path, O_RDONLY);
+}
+
+static long raw_size(Raw f)
+{
+    return (long)lseek(f, 0, SEEK_END);
+}
+
+static size_t raw_at(Raw f, size_t at, void * to, size_t n)
+{
+    size_t got = 0;
+    while (got < n) {
+        const ssize_t r = pread(f, (char *)to + got, n - got, (off_t)(at + got));
+        if (r < 0 && errno == EINTR)
+            continue;
+        if (r <= 0)
+            break;
+        got += (size_t)r;
+    }
+    return got;
+}
+
+static void raw_close(Raw f)
+{
+    close(f);
+}
+#endif
+
 typedef enum { K_VORBIS, K_OPUS, K_MP3, K_WAV } Kind;
 
 // A stem's bytes as they come: its first piece and its last had as it's opened (all that opening it looks at), what's between on a thread (stem_reader) while the song's
@@ -21,7 +87,7 @@ typedef enum { K_VORBIS, K_OPUS, K_MP3, K_WAV } Kind;
 typedef struct Stem {
     uint8_t * b;
     size_t n, head, tail;               // [0, head) and [tail, n) are there; head grows till they meet
-    FILE * f;                           // (at head; NULL: all of it's there)
+    Raw f;                              // (RAW_NO: all of it's there)
     bool busy, stop, done, asked;       // (asked: somebody's waiting for it)
     char path[600];
     struct Stem * next;
@@ -68,11 +134,17 @@ static bool mem_on;                     // a song's stems now (dec_whole); a pre
 #ifdef __EMSCRIPTEN__
 #define STEM_WHOLE 1                    // (no thread to have the rest)
 #endif
-enum { STEM_HEAD = 64 << 10, STEM_TAIL = 160 << 10, STEM_PIECE = 256 << 10 };
+#ifdef __vita__
+enum { STEM_HEAD = 64 << 10, STEM_TAIL = 160 << 10, STEM_PIECE = 256 << 10, STEM_FIRST = 256 << 10 };
+#else
+enum { STEM_HEAD = 64 << 10, STEM_TAIL = 160 << 10, STEM_PIECE = 512 << 10, STEM_FIRST = 1536 << 10 };      // (the first minute of it before the stage has the drive to itself: with six seconds there, a stem
+                                                                                                          // could be waiting for a piece of its own in a queue of a venue's pictures)
+#endif
 static pthread_mutex_t stem_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t stem_more = PTHREAD_COND_INITIALIZER;
 static Stem * stems;                    // the ones not whole yet
 static bool stem_on;                    // (the thread's there)
+static int64_t stem_t0;                 // when the first of a song's was opened (for the log)
 
 // a piece more of the one that has least of it: they're played side by side
 static int stem_reader(void * arg)
@@ -87,7 +159,7 @@ static int stem_reader(void * arg)
         if (!m)
             break;
         // (the stage's own reading first: it's what the song's waiting for. The first seconds of every stem are there)
-        if (!m->asked && m->head >= (256 << 10) && waited < 2000 && bakefs_ahead_busy()) {
+        if (!m->asked && m->head >= STEM_FIRST && waited < 2000 && bakefs_ahead_busy()) {
             waited++;
             pthread_mutex_unlock(&stem_lock);
             plat_sleep_us(4000);
@@ -97,15 +169,13 @@ static int stem_reader(void * arg)
         const size_t at = m->head, k = m->tail - at < STEM_PIECE ? m->tail - at : STEM_PIECE;
         m->busy = true;
         pthread_mutex_unlock(&stem_lock);
-        size_t got = m->f ? fread(m->b + at, 1, k, m->f) : 0;
+        size_t got = m->f != RAW_NO ? raw_at(m->f, at, m->b + at, k) : 0;
         for (int tries = 0; got != k && tries < 4; tries++) {       // (the Vita slept: files left open don't come back)
             plat_sleep_us(30000);
-            if (m->f)
-                fclose(m->f);
-            m->f = fopen(m->path, "rb");
-            if (m->f)
-                setvbuf(m->f, NULL, _IONBF, 0);
-            got = m->f && fseek(m->f, (long)at, SEEK_SET) == 0 ? fread(m->b + at, 1, k, m->f) : 0;
+            if (m->f != RAW_NO)
+                raw_close(m->f);
+            m->f = raw_open(m->path);
+            got = m->f != RAW_NO ? raw_at(m->f, at, m->b + at, k) : 0;
         }
         if (got != k) {                 // (silence where it couldn't be read, not a song that ends there)
             plat_log("audio: %s can't be read past %u KB", m->path, (unsigned)((at + got) >> 10));
@@ -116,13 +186,15 @@ static int stem_reader(void * arg)
         m->head = got == k ? at + k : m->tail;
         if (m->head >= m->tail) {
             m->done = true;
-            if (m->f)
-                fclose(m->f);
-            m->f = NULL;
+            if (m->f != RAW_NO)
+                raw_close(m->f);
+            m->f = RAW_NO;
         }
         pthread_cond_broadcast(&stem_more);
     }
     stem_on = false;
+    if (stems)
+        plat_log("audio: %.1f MB of sound, all of it there %.2f s after the first was opened", mem_used / 1048576.0, (plat_now_us() - stem_t0) / 1e6);
     pthread_cond_broadcast(&stem_more);
     pthread_mutex_unlock(&stem_lock);
     return 0;
@@ -171,13 +243,22 @@ static void stem_drop(Stem * m)
             break;
         }
     pthread_mutex_unlock(&stem_lock);
-    if (m->f)
-        fclose(m->f);
+    if (m->f != RAW_NO)
+        raw_close(m->f);
     free(m);
+}
+
+// how much of a stem's file is there, and where it's being read from (KB; -1: it's read off the disk as it goes)
+void dec_there(const Decoder * d, int * read, int * at)
+{
+    *read = d && d->mem ? d->stem ? (int)(d->stem->head >> 10) : (int)(d->mem_n >> 10) : -1;
+    *at = d && d->mem ? (int)(d->mem_pos >> 10) : -1;
 }
 
 void dec_whole(bool on)
 {
+    if (on)
+        stem_t0 = plat_now_us();
     mem_on = on;
     if (!on)                            // (all of them opened: now the rest of each)
         stem_go();
@@ -219,15 +300,13 @@ static opus_int64 op_mem_tell(void * src) { return (opus_int64)((Decoder *)src)-
 
 // the file whole, when it fits the budget (false: stream it). A little one always (the game's own sounds: forty-four of them, each opened three times at the start)
 #define MEM_LITTLE (384 << 10)
-static bool mem_load(Decoder * d, FILE ** file, const char * path)
+static bool mem_load(Decoder * d, Raw * file, const char * path)
 {
-    FILE * f = *file;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
+    const Raw f = *file;
+    const long n = raw_size(f);
     const bool little = n > 0 && n <= MEM_LITTLE;
     if (n <= 0 || (!little && (!mem_on || (size_t)n > MEM_MAX_FILE || mem_used + (size_t)n > MEM_BUDGET)))
         return false;
-    fseek(f, 0, SEEK_SET);
     d->mem = malloc((size_t)n);
     if (d->mem && MEM_SPARE && !little) {
         void * spare = malloc(MEM_SPARE);
@@ -238,20 +317,18 @@ static bool mem_load(Decoder * d, FILE ** file, const char * path)
         }
         free(spare);
     }
-    setvbuf(f, NULL, _IONBF, 0);        // (straight into place: newlib's own buffer is a kilobyte)
     bool ok = d->mem != NULL;
 #ifndef STEM_WHOLE
     if (ok && n > STEM_HEAD + STEM_TAIL + STEM_PIECE && strlen(path) < sizeof(d->stem->path)) {
         // (its two ends now, and the rest when they've all been opened)
         Stem * m = calloc(1, sizeof(*m));
         const long tail = n - STEM_TAIL;
-        ok = m && fseek(f, tail, SEEK_SET) == 0 && fread(d->mem + tail, 1, STEM_TAIL, f) == STEM_TAIL && fseek(f, 0, SEEK_SET) == 0 &&
-             fread(d->mem, 1, STEM_HEAD, f) == STEM_HEAD;
+        ok = m && raw_at(f, (size_t)tail, d->mem + tail, STEM_TAIL) == STEM_TAIL && raw_at(f, 0, d->mem, STEM_HEAD) == STEM_HEAD;
         if (ok) {
             m->b = d->mem, m->n = (size_t)n, m->head = STEM_HEAD, m->tail = (size_t)tail, m->f = f;
             strcpy(m->path, path);
             d->stem = m;
-            *file = NULL;
+            *file = RAW_NO;
             pthread_mutex_lock(&stem_lock);
             m->next = stems, stems = m;
             pthread_mutex_unlock(&stem_lock);
@@ -259,7 +336,7 @@ static bool mem_load(Decoder * d, FILE ** file, const char * path)
             free(m);
     } else
 #endif
-        ok = ok && fread(d->mem, 1, (size_t)n, f) == (size_t)n;
+        ok = ok && raw_at(f, 0, d->mem, (size_t)n) == (size_t)n;
     (void)path;
     if (!ok) {
         free(d->mem);
@@ -498,16 +575,16 @@ static bool open_mp3(Decoder * d, const char * path)
 
 Decoder * dec_open(const char * path)
 {
-    FILE * f = fopen(path, "rb");
-    if (!f)
+    Raw f = raw_open(path);
+    if (f == RAW_NO)
         return NULL;
     uint8_t magic[12] = {0};
-    size_t got = fread(magic, 1, sizeof(magic), f);
+    size_t got = raw_at(f, 0, magic, sizeof(magic));
     Decoder * d = calloc(1, sizeof(Decoder));
     bool ok = false;
     const bool whole = got >= 4 && !memcmp(magic, "OggS", 4) && mem_load(d, &f, path);
-    if (f)
-        fclose(f);
+    if (f != RAW_NO)
+        raw_close(f);
     if (whole) {
         int err;
         static const OpusFileCallbacks opc = {op_mem_read, op_mem_seek, op_mem_tell, NULL};
