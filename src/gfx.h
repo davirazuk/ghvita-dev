@@ -1,5 +1,12 @@
 // Drawing: every quad goes into one batch that's drawn when the texture or blending changes (vitaGL pays per draw)
 #pragma once
+#include <stdlib.h>
+#include <string.h>
+// what OpenGL says it is, as a number ("4.6.0 NVIDIA ...", and a phone's "OpenGL ES 3.2 V@...")
+static inline double gl_number(const char * v)
+{
+    return !v ? 0 : atof(!strncmp(v, "OpenGL ES ", 10) ? v + 10 : v);
+}
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>

@@ -2,11 +2,25 @@
 // had it - matrices, arrays in its own memory, an alpha test, a screen with its own anti-aliasing. Those calls come here instead; the rest go straight on. Built in with -DGHV_CORE=ON, on a PC
 // too: the same pictures as the PC's own way of drawing is how it's proven (tools/ps5/same.sh)
 #pragma once
+#ifdef GHV_ES3
+// a phone's OpenGL ES 3: the same drawing, with the old names it never had (only ever said to what's below)
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
+#define GLSL_HEAD "#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DArray;\n"
+#define glClearDepth(d) glClearDepthf((GLfloat)(d))
+#define glDepthRange(a, b) glDepthRangef((GLfloat)(a), (GLfloat)(b))
+enum { GL_ALPHA_TEST = 0x0BC0, GL_MODELVIEW = 0x1700, GL_PROJECTION = 0x1701, GL_VERTEX_ARRAY = 0x8074, GL_COLOR_ARRAY = 0x8076, GL_TEXTURE_COORD_ARRAY = 0x8078, GL_TEXTURE_ENV = 0x2300,
+       GL_TEXTURE_ENV_MODE = 0x2200, GL_TEXTURE_ENV_COLOR = 0x2201, GL_MODULATE = 0x2100, GL_COMBINE = 0x8570, GL_COMBINE_RGB = 0x8571, GL_COMBINE_ALPHA = 0x8572, GL_SOURCE0_RGB = 0x8580,
+       GL_SOURCE1_RGB = 0x8581, GL_SOURCE2_RGB = 0x8582, GL_SOURCE0_ALPHA = 0x8588, GL_SOURCE1_ALPHA = 0x8589, GL_OPERAND0_RGB = 0x8590, GL_OPERAND1_RGB = 0x8591, GL_OPERAND0_ALPHA = 0x8598,
+       GL_OPERAND1_ALPHA = 0x8599, GL_PREVIOUS = 0x8578, GL_PRIMARY_COLOR = 0x8577, GL_CONSTANT = 0x8576, GL_INTERPOLATE = 0x8575, GL_MULTISAMPLE = 0x809D };
+#else
 #ifndef GL_GLEXT_PROTOTYPES
 #define GL_GLEXT_PROTOTYPES 1
 #endif
 #include <GL/gl.h>
 #include <GL/glext.h>
+#define GLSL_HEAD "#version 330 core\n"
+#endif
 #include <stdbool.h>
 #include <stddef.h>
 
@@ -25,6 +39,7 @@ typedef struct { float p[3], uv[2]; uint32_t col, which; } SoupCorner;         /
 // (GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
 void gc_quads(const SoupCorner * corners, int n, const GLuint * tex, int ntex, bool mixed);
 int gc_quads_most(void);
+void gc_shader_said(unsigned kind, int n, const char * const * parts);      // tests: GHV_SHADERDUMP=folder, every shader as it's given to the driver
 
 void gcEnable(GLenum what);
 void gcDisable(GLenum what);

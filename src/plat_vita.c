@@ -1291,6 +1291,8 @@ float plat_below(void)
     return 0;
 }
 
+void plat_too_much(const char * why) { (void)why; }
+
 void * plat_gl_proc(const char * name)
 {
     (void)name;

@@ -330,16 +330,37 @@ static void set_colour(void)
 static void many_ready(const GLuint * tex, int from, int ntex, bool mixed);
 static bool soup_off, mixed_off;        // (tried as the game starts, and not right on this card: many_seen)
 
-static void soup_points(GLuint b)
+static void soup_points(GLuint b, uintptr_t at)
 {
     enum { STEP = sizeof(SoupCorner) };
     bind_array(b);
     for (GLuint i = 0; i < 4; i++)
         glEnableVertexAttribArray(i);
-    glVertexAttribPointer(POS, 3, GL_FLOAT, GL_FALSE, STEP, (const void *)offsetof(SoupCorner, p));
-    glVertexAttribPointer(UV, 2, GL_FLOAT, GL_FALSE, STEP, (const void *)offsetof(SoupCorner, uv));
-    glVertexAttribPointer(COL, 4, GL_UNSIGNED_BYTE, GL_TRUE, STEP, (const void *)offsetof(SoupCorner, col));
-    glVertexAttribIPointer(WHICH, 1, GL_UNSIGNED_INT, STEP, (const void *)offsetof(SoupCorner, which));
+    glVertexAttribPointer(POS, 3, GL_FLOAT, GL_FALSE, STEP, (const void *)(at + offsetof(SoupCorner, p)));
+    glVertexAttribPointer(UV, 2, GL_FLOAT, GL_FALSE, STEP, (const void *)(at + offsetof(SoupCorner, uv)));
+    glVertexAttribPointer(COL, 4, GL_UNSIGNED_BYTE, GL_TRUE, STEP, (const void *)(at + offsetof(SoupCorner, col)));
+    glVertexAttribIPointer(WHICH, 1, GL_UNSIGNED_INT, STEP, (const void *)(at + offsetof(SoupCorner, which)));
+}
+
+// A draw of those, their first corner `at` bytes into the buffer: said with the draw, and where they lie stays said for the whole buffer. (OpenGL ES learnt that with 3.2, and most of the phones before it
+// have it under another name; the rest are told where they lie each time)
+#ifdef GHV_ES3
+static void (GL_APIENTRYP draw_base)(GLenum, GLsizei, GLenum, const void *, GLint);
+#define HAS_BASE (draw_base != NULL)
+#else
+#define draw_base glDrawElementsBaseVertex
+#define HAS_BASE true
+#endif
+static void soup_draw(GLuint b, GLuint * from, uint32_t at, GLsizei n, const void * idx)
+{
+    if (HAS_BASE) {
+        if (*from != b)
+            soup_points(*from = b, 0);
+        METER(M_DRAW, draw_base(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx, (GLint)(at / sizeof(SoupCorner))));
+    } else {
+        soup_points(b, at);
+        METER(M_DRAW, glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, idx));
+    }
 }
 
 int gc_quads_most(void)
@@ -367,11 +388,8 @@ void gc_quads(const SoupCorner * corners, int n, const GLuint * tex, int ntex, b
         uint32_t at;
         const GLuint b = ring_room(&ring_v[W.ring], GL_ARRAY_BUFFER, (uint32_t)k * 4 * STEP, STEP, &at);
         put(GL_ARRAY_BUFFER, at, (uint32_t)k * 4 * STEP, corners);
-        // (the places stay where they are for the whole buffer: which corner it starts at is said with the draw)
         use_vao(vao_quads);
-        if (from_v != b)
-            soup_points(from_v = b);
-        METER(M_DRAW, glDrawElementsBaseVertex(GL_TRIANGLES, k * 6, GL_UNSIGNED_SHORT, NULL, (GLint)(at / STEP)));
+        soup_draw(b, &from_v, at, k * 6, NULL);
         corners += k * 4, n -= k;
     }
 }
@@ -517,9 +535,7 @@ bool gc_soup(const SoupCorner * c, int nv, const uint16_t * idx, int n, const GL
     use_vao(vao_soup);
     if (from_i != ib)
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, from_i = ib);
-    if (from_v != b)
-        soup_points(from_v = b);
-    METER(M_DRAW, glDrawElementsBaseVertex(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (const void *)(uintptr_t)iat, (GLint)(at / STEP)));
+    soup_draw(b, &from_v, at, n, (const void *)(uintptr_t)iat);
     return true;
 }
 
@@ -940,6 +956,13 @@ void gcCopyTexSubImage2D(GLenum target, GLint level, GLint xo, GLint yo, GLint x
     if (target != GL_TEXTURE_2D || level || !tex)
         return;
     const GLuint to = fb_into(tex);
+#ifdef GHV_ES3
+    // (OpenGL ES puts samples together only where they stand, and only into a picture of the same kind: in our own first, and from there)
+    if (S.samples && r == S.ms) {
+        blit(S.ms, S.fb, x, y, w, h, x, y);
+        blit(S.fb, to, x, y, w, h, xo, yo);
+    } else
+#endif
     blit(r, to, x, y, w, h, xo, yo);
     fb_bind(GL_DRAW_FRAMEBUFFER, d);
     fb_bind(GL_READ_FRAMEBUFFER, r);
@@ -1078,10 +1101,25 @@ void gc_shown(void)
 
 // ------------------------------------------------------------------------------------ the start
 
+void gc_shader_said(unsigned kind, int n, const char * const * parts)
+{
+    static int at;
+    char p[600];
+    if (!getenv("GHV_SHADERDUMP"))
+        return;
+    snprintf(p, sizeof(p), "%s/%03d.%s", getenv("GHV_SHADERDUMP"), at++, kind == GL_VERTEX_SHADER ? "vert" : "frag");
+    FILE * f = fopen(p, "w");
+    for (int i = 0; f && i < n; i++)
+        fputs(parts[i], f);
+    if (f)
+        fclose(f);
+}
+
 static GLuint shader(GLenum kind, const char * head, const char * text)
 {
     const GLuint s = glCreateShader(kind);
-    const char * both[3] = {"#version 330 core\n", head, text};
+    const char * both[3] = {GLSL_HEAD, head, text};
+    gc_shader_said(kind, 3, both);
     GLint ok = 0;
     glShaderSource(s, 3, both, NULL);
     glCompileShader(s);
@@ -1285,6 +1323,11 @@ bool gc_init(int w, int h, int samples)
     static const char * const show_f = "uniform sampler2D s; in vec2 u; out vec4 o;\nvoid main() { o = vec4(texture(s, u).rgb, 1.0); }\n";
     static const char * const heads[4] = {"", "#define TEST\n", "#define SHAPE\n", "#define TEST\n#define SHAPE\n"};
     memset(&W, 0, sizeof(W)), memset(&M, 0, sizeof(M));
+#ifdef GHV_ES3
+    static const char * const by[3] = {"glDrawElementsBaseVertex", "glDrawElementsBaseVertexOES", "glDrawElementsBaseVertexEXT"};
+    for (int i = 0; i < 3 && !draw_base && !getenv("GHV_NOBASE"); i++)          // (GHV_NOBASE=1: as on a phone without it)
+        *(void **)&draw_base = plat_gl_proc(by[i]);
+#endif
     const GLuint v = shader(GL_VERTEX_SHADER, "", vs);
     for (int i = 0; i < 4; i++) {
         const GLuint f = shader(GL_FRAGMENT_SHADER, heads[i], fs), p = W.prog[i] = program(v, f);

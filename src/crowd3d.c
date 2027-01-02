@@ -1,6 +1,7 @@
 // see crowd3d.h
 #include "crowd3d.h"
-#if defined(__vita__) || defined(__EMSCRIPTEN__) || defined(__ANDROID__) || defined(GHV_GLES)
+#include "plat.h"            // (GHV_ES: a phone's plain one)
+#if defined(__vita__) || defined(__EMSCRIPTEN__) || defined(GHV_ES)
 void crowd3d_prepare(void) { }
 bool crowd3d_load(void) { return false; }
 bool crowd3d_ready(void) { return false; }
@@ -1517,7 +1518,11 @@ static bool gl_have(void)
     if (have >= 0)
         return have;
     const char * v = (const char *)glGetString(GL_VERSION), * ext = (const char *)glGetString(GL_EXTENSIONS);
-    have = v && atof(v) >= 3.3 && ext;
+#ifdef GHV_ES3
+    have = gl_number(v) >= 3.0 && ext;
+#else
+    have = gl_number(v) >= 3.3 && ext;
+#endif
     dxt_there = have && strstr(ext, "GL_EXT_texture_compression_s3tc") && !getenv("GHV_NOS3TC");       // (tests: as a card without it)
 #ifndef GHV_CORE
     have = dxt_there;
@@ -1532,7 +1537,7 @@ static bool gl_have(void)
 }
 
 #ifdef GHV_CORE
-#define CROWD_HEAD "#version 330 core\nuniform mat4 seen;\n#define UV_BY (32767.0 / 4096.0)\n"         // (its two numbers read as a share of the most they can be: as they are, a console's processor would turn them over every frame)
+#define CROWD_HEAD GLSL_HEAD "uniform mat4 seen;\n#define UV_BY (32767.0 / 4096.0)\n"         // (its two numbers read as a share of the most they can be: as they are, a console's processor would turn them over every frame)
 #else
 #define CROWD_HEAD "#version 330 compatibility\n#define seen gl_ModelViewProjectionMatrix\n#define UV_BY (1.0 / 4096.0)\n"
 #endif
@@ -1572,12 +1577,12 @@ static const char * const vertex_src = CROWD_HEAD
 // lens and the stage. Their legs are in each other's shade. (Worked out in light, not in screen numbers: squares and a root)
 static const char * const fragment_src =
 #ifdef GHV_CORE
-    "#version 330 core\n"
+    GLSL_HEAD
 #else
     "#version 330 compatibility\n"
 #endif
     "in vec3 vP; in vec3 vN; in vec3 vUV; in vec3 vB; in vec4 vC; flat in vec4 vT; in float vH; flat in float vK; flat in float vS; in vec3 vR;\n"
-    "uniform sampler2DArray pics; uniform vec3 eye, all, key, stage, flash, air; uniform float half_;\n"
+    "uniform sampler2DArray pics; uniform vec3 eye, every, key, stage, flash, air; uniform float half_;\n"
     "out vec4 o;\n"
     "float hs(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }\n"
     "float ns(vec3 x) { vec3 i = floor(x), f = fract(x); f *= f * (3.0 - 2.0 * f); vec2 u = vec2(0.0, 1.0);\n"
@@ -1602,7 +1607,7 @@ static const char * const fragment_src =
     // (skin and hair take under half of the light's colour, cloth two thirds: whole, five hundred people were one flat magenta. And no two stand in quite the same light)
     "  float keep = vK > 1.5 && vK < 2.5 ? 0.42 : vK > 2.5 ? 0.55 : 0.68, own = vS;\n"
     "  vec3 light = key; light = mix(vec3(dot(light, vec3(0.30, 0.59, 0.11)) * 1.25 + 0.10 * max(light.r, max(light.g, light.b))), light, keep) * own + flash;\n"
-    "  vec3 round = mix(vec3(dot(all, vec3(0.30, 0.59, 0.11))), all, keep + 0.1) * own;\n"
+    "  vec3 round = mix(vec3(dot(every, vec3(0.30, 0.59, 0.11))), every, keep + 0.1) * own;\n"
     // (seen from behind they're shapes between the lens and the light: the room's light on their backs is little, and less the nearer they are)
     "  float behind = smoothstep(-0.15, 0.75, dot(normalize(vec3(s0.x + s1.x, 0.0, s0.z + s1.z)), -V)), dim = mix(1.0, mix(0.16, 0.62, smoothstep(2.0, 18.0, far_)), behind);\n"
     // (the line of light round each of them is thinner than a line of the picture from the back of a hall: there it was all that showed, a floor of orange scribbles. Out there it's
@@ -1779,6 +1784,9 @@ static unsigned shader(unsigned kind, const char * src)
     const unsigned s = glCreateShader_(kind);
     int ok = 0;
     char log[600] = "";
+#ifdef GHV_CORE
+    gc_shader_said(kind, 1, &src);
+#endif
     glShaderSource_(s, 1, &src, NULL);
     glCompileShader_(s);
     glGetShaderiv_(s, G_COMPILED, &ok);
@@ -1850,7 +1858,7 @@ static bool people_send(const People * P)
     glUniform1i_(glGetUniformLocation_(C.prog, "pics"), 0);
     glUniform1i_(glGetUniformLocation_(C.prog, "bones"), 1);
     C.u_fire = glGetUniformLocation_(C.prog, "fire");
-    C.u_eye = glGetUniformLocation_(C.prog, "eye"), C.u_all = glGetUniformLocation_(C.prog, "all"), C.u_key = glGetUniformLocation_(C.prog, "key");
+    C.u_eye = glGetUniformLocation_(C.prog, "eye"), C.u_all = glGetUniformLocation_(C.prog, "every"), C.u_key = glGetUniformLocation_(C.prog, "key");
     C.u_stage = glGetUniformLocation_(C.prog, "stage"), C.u_flash = glGetUniformLocation_(C.prog, "flash"), C.u_air = glGetUniformLocation_(C.prog, "air");
     C.u_half = glGetUniformLocation_(C.prog, "half_"), C.u_wave = glGetUniformLocation_(C.prog, "wave"), C.u_beam = glGetUniformLocation_(C.prog, "beam"), C.u_beams = glGetUniformLocation_(C.prog, "beams");
     glUseProgram_(0);

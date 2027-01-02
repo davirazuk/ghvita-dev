@@ -29,7 +29,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
-#if defined(__ANDROID__) || defined(GHV_GLES)
+#if (defined(__ANDROID__) || defined(GHV_GLES)) && !defined(GHV_ES3)
 // a phone (or GHV_GLES on the desktop, to test the same path): OpenGL ES 1.1, the screen whatever shape it is, fingers
 #include <GLES/gl.h>
 #elif defined(__EMSCRIPTEN__)
@@ -1584,6 +1584,10 @@ void plat_init(void)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#elif defined(GHV_ES3)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
 #elif defined(GHV_CORE)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
@@ -2747,6 +2751,14 @@ static void swapped(void)
     gc_shown();
     gc_size(win_w, win_h);
 #endif
+#if defined(__ANDROID__) && defined(GHV_ES3)
+    static int seen;
+    if (++seen == 180) {                // (three seconds of picture: this phone can start the one that draws as a PC does. Strength.java)
+        char p[600];
+        snprintf(p, sizeof(p), "%s/starting3.txt", SDL_AndroidGetInternalStoragePath());
+        remove(p);
+    }
+#endif
 #ifdef __PROSPERO__
     static int shown;
     if (++shown == 180) {               // (three seconds of picture: this start's a good one, whatever it's set to. tools/ps5/title.c)
@@ -2755,6 +2767,19 @@ static void swapped(void)
         remove(p);
     }
 #endif
+}
+
+// A phone that can't hold 60 a second with all there is to let go of let go of: the next start is the plainer game in the app's (Strength.java asks this file)
+void plat_too_much(const char * why)
+{
+#if defined(__ANDROID__) && defined(GHV_ES3)
+    char p[600];
+    snprintf(p, sizeof(p), "%s/draws.txt", SDL_AndroidGetInternalStoragePath());
+    FILE * f = fopen(p, "w");
+    if (f)
+        fprintf(f, "1 %s\n", why), fclose(f);
+#endif
+    plat_log("perf: too much for this device: %s", why);
 }
 
 static void upscale_frame(void)

@@ -6,7 +6,7 @@
 #include <vitaGL.h>
 #include <malloc.h>
 #include <psp2/gxm.h>
-#elif defined(__ANDROID__) || defined(GHV_GLES)
+#elif (defined(__ANDROID__) || defined(GHV_GLES)) && !defined(GHV_ES3)
 // a phone's OpenGL ES 1.1: the same fixed-function calls
 #include <GLES/gl.h>
 #define glOrtho glOrthof
@@ -3421,6 +3421,18 @@ float gfx_clock_ms(int what)
 #endif
 }
 
+// how many samples a pixel the screen has (1: nothing's smoothed). Everywhere: a phone's HUD asks, and the browser's
+int gfx_smoothed(void)
+{
+    static GLint n = -1;
+    if (n < 0) {
+        glGetIntegerv(0x80A9, &n);      // (GL_SAMPLES)
+        glGetError();
+        n = n < 1 ? 1 : n;
+    }
+    return n;
+}
+
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
 #if !defined(__vita__) && !defined(GHV_ES) && !defined(__EMSCRIPTEN__)
 // tests: what's been drawn since the last time it was asked that's near the lens, as parts of the picture: nearer than each of `at` (metres). zn, zf: where the lens' own depth begins and ends
@@ -3460,18 +3472,6 @@ void gfx_near(int layer, float zn, float zf, const float at[3], float out[3], fl
 }
 #endif
 
-// how many samples a pixel the screen has (1: nothing's smoothed)
-int gfx_smoothed(void)
-{
-    static GLint n = -1;
-    if (n < 0) {
-        glGetIntegerv(0x80A9, &n);      // (GL_SAMPLES)
-        glGetError();
-        n = n < 1 ? 1 : n;
-    }
-    return n;
-}
-
 // The stage as a lens has it, done where its picture's laid over the window anyway: its lights brighter and its darks held down (measured beside World Tour's own footage of the same
 // room: ours was a fifth darker in its lights, no darker in its darks - a grey picture), the brightest eased in with their colour kept; and at 75% or 50% enlarged by a cubic
 // curve instead of a straight line, which is as sharp again. OpenGL 2: without it the picture's laid as it is
@@ -3496,8 +3496,8 @@ static float lens_k[4] = {1.45f, 0.035f, 1.05f, 0.50f};         // the gain, how
 static bool lens_off;
 
 #ifdef GHV_CORE
-#define LENS_HEAD "#version 330 core\n#define TEX texture\nin vec2 uv; out vec4 OUT;\n"
-static const char * const lens_vertex = "#version 330 core\nlayout(location=0) in vec3 p; layout(location=1) in vec2 q; out vec2 uv;\nvoid main() { uv = q; gl_Position = vec4(p, 1.0); }\n";
+#define LENS_HEAD GLSL_HEAD "#define TEX texture\nin vec2 uv; out vec4 OUT;\n"
+static const char * const lens_vertex = GLSL_HEAD "layout(location=0) in vec3 p; layout(location=1) in vec2 q; out vec2 uv;\nvoid main() { uv = q; gl_Position = vec4(p, 1.0); }\n";
 #else
 #define LENS_HEAD "#version 120\n#define TEX texture2D\n#define OUT gl_FragColor\nvarying vec2 uv;\n"
 static const char * const lens_vertex = "#version 120\nvarying vec2 uv;\nvoid main() { uv = gl_MultiTexCoord0.xy; gl_Position = gl_Vertex; }\n";
@@ -3505,7 +3505,7 @@ static const char * const lens_vertex = "#version 120\nvarying vec2 uv;\nvoid ma
 // The eye behind it: a wide shot at night, with the stage a lit patch in the middle, was a black picture (one second in ten at the State Fair). It looks at all of the stage's picture first, at 144 places, and opens for a
 // dark one as a camera does: up to 1.8 times for the darkest there are, nothing for one that's as light as most. What's bright stays as it was
 #ifdef GHV_CORE
-#define EYE_IN "#version 330 core\n#define LOOK(q) textureLod(t, q, 0.0)\nlayout(location=0) in vec3 p; layout(location=1) in vec2 q; out vec2 uv; flat out float open;\n"
+#define EYE_IN GLSL_HEAD "#define LOOK(q) textureLod(t, q, 0.0)\nlayout(location=0) in vec3 p; layout(location=1) in vec2 q; out vec2 uv; flat out float open;\n"
 #define EYE_OUT "  uv = q; gl_Position = vec4(p, 1.0);\n"
 #define LENS_OPEN "flat in float open;\n"
 #else
@@ -3590,6 +3590,9 @@ static GLuint lens_made(const char * vertex, const char * fragment)
     GLint ok = 0;
     for (int i = 0; i < 2; i++) {
         const GLuint s = lens.shader(i ? S_FRAGMENT : S_VERTEX);
+#ifdef GHV_CORE
+        gc_shader_said(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER, 1, &src[i]);
+#endif
         lens.source(s, 1, &src[i], NULL), lens.compile(s), lens.shader_is(s, S_COMPILED, &ok);
         if (!ok) {
 #ifdef GHV_CORE
@@ -3619,7 +3622,7 @@ static bool lens_ready(void)
         {(void **)&lens.shader, "glCreateShader"}, {(void **)&lens.source, "glShaderSource"}, {(void **)&lens.compile, "glCompileShader"}, {(void **)&lens.shader_is, "glGetShaderiv"},
         {(void **)&lens.program, "glCreateProgram"}, {(void **)&lens.attach, "glAttachShader"}, {(void **)&lens.link, "glLinkProgram"}, {(void **)&lens.program_is, "glGetProgramiv"},
         {(void **)&lens.use, "glUseProgram"}, {(void **)&lens.where, "glGetUniformLocation"}, {(void **)&lens.set4, "glUniform4f"}};
-    bool all = v && atof(v) >= 2.0;
+    bool all = gl_number(v) >= 2.0;
     for (size_t i = 0; i < sizeof(want) / sizeof(want[0]) && all; i++)
         all = (*want[i].to = plat_gl_proc(want[i].name)) != NULL;
     if (!all)

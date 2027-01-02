@@ -6,7 +6,8 @@
 
 // A phone (or -DGHV_GLES on the desktop, to test the same path): OpenGL ES 1.1 and a phone's budget. Said here, for every file: it was only
 // said in gfx.c and plat_sdl.c, so the game itself never knew and gave phones what a PC gets (a crowd of 1024, every effect, the PC's shadows)
-#if defined(__ANDROID__) || defined(GHV_GLES)
+// (GHV_ES3: a phone strong enough for what a PC draws, on OpenGL ES 3 through gl_core.c as the PS5 is. The app has both, and starts the one the phone can hold 60 with)
+#if (defined(__ANDROID__) || defined(GHV_GLES)) && !defined(GHV_ES3)
 #define GHV_ES 1
 #endif
 // A PS5 (tools/ps5), or a PC build that shows its menus and updates as one does (-DGHV_PS5_TEST): played on a pad, no window, no keyboard
@@ -125,6 +126,7 @@ void plat_render_whole(bool on);    // (that's been done: the rest of this frame
 // a phone held upright: the screen under the picture, in the game's units (960 across); 0 otherwise. A finger there
 // comes in with y past SCREEN_H
 float plat_below(void);
+void plat_too_much(const char * why);      // a song couldn't be held at 60 a second with everything let go of (a phone has a plainer game to start next time)
 void * plat_gl_proc(const char * name);   // an OpenGL function past 1.1 by name (NULL: none)
 void plat_portrait_song(bool on);    // a song's own portrait layout (on) or a menu's (the whole picture)
 // a menu held upright: the stretch of the picture worth seeing (x0 and width, in its 960), shown as big as fits over

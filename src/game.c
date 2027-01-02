@@ -16369,6 +16369,33 @@ static void gf_judge(uint32_t pressed_lanes)
     solo_ends();
 }
 
+#ifndef __vita__
+// tests: GHV_LAB=file, "ms frets" a line: what's held from then on, in place of anybody's hands (the same presses that were given to Guitar Hero 3 itself, to
+// see what each makes of them)
+static void lab_hands(uint32_t * held, uint32_t * pressed)
+{
+    static int * when, * what, n = -1;
+    if (n < 0) {
+        n = 0;
+        FILE * f = getenv("GHV_LAB") ? fopen(getenv("GHV_LAB"), "r") : NULL;
+        int a, b;
+        while (f && fscanf(f, "%d %d", &a, &b) == 2) {
+            when = realloc(when, (n + 1) * sizeof(int)), what = realloc(what, (n + 1) * sizeof(int));
+            when[n] = a, what[n++] = b;
+        }
+        if (f)
+            fclose(f);
+    }
+    if (!n)
+        return;
+    uint32_t now = 0;
+    for (int i = 0; i < n && when[i] / 1000.0 < G.t; i++)
+        now = what[i];
+    *held = now;
+    *pressed = now & ~G.held;
+}
+#endif
+
 static void judge(uint32_t pressed_lanes, uint32_t let_go)
 {
     const Part * p = G.part;
@@ -17480,6 +17507,9 @@ static int game_tick(const Pad * pad, uint32_t pressed, const RFrame * rf)
     }
     memcpy(G.touch_ids, new_ids, sizeof(new_ids));
     G.touch_count = new_count;
+#ifndef __vita__
+    lab_hands(&held, &lanes_pressed);
+#endif
 
     if (G.autoplay) {
         held = lanes_pressed = 0;
@@ -22196,6 +22226,7 @@ static bool lite_fill;          // (it's the graphics, not the processor, that c
 
 // Where a device settled in the last song is where the next one begins: each began with everything on, and stuttered its way down again
 static int lite_frames[LITE_MAX + 1];
+static int lite_late;                   // and the late ones of those at the lowest two
 static int lite_kept(int set)
 {
     static int kept = -1;
@@ -22234,6 +22265,14 @@ static void lite_keep(void)
     }
     if (all > 1200)
         lite_kept(most);
+    // (most of it with nothing left to let go of, and a good part of that late all the same)
+    const int low = lite_frames[LITE_MAX - 1] + lite_frames[LITE_MAX];
+    if (all > 1200 && low > all * 0.6f && lite_late > low * 0.25f) {
+        char why[80];
+        snprintf(why, sizeof(why), "%d%% of its frames late at the lowest (build %d)", lite_late * 100 / low, GHV_BUILD);
+        plat_too_much(why);
+    }
+    lite_late = 0;
     memset(lite_frames, 0, sizeof(lite_frames));
 }
 
@@ -22463,6 +22502,7 @@ static void draw_frame(bool live)
             int most = G.venue3d ? LITE_MAX : LITE_MAX - 1;
             work += plat_frame_busy() * 1000;
             lite_frames[vita_lite]++;
+            lite_late += vita_lite >= LITE_MAX - 1 && dt > tgt * 5 / 4;
             if (++n >= 30 || extras_quick(&ex, sum_us, n, late, tgt)) {
                 long long avg = sum_us / n;
                 // (which of the two is short: a browser's and a phone's graphics work on their own, and the processor waits for them only at the frame's end)

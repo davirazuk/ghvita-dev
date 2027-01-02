@@ -2,6 +2,12 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (21) — Phones and the web, caught up
+- **Neither had an update since 1343.** One function that only a PC's drawing had (`gfx_smoothed`: how finely the screen's edges are smoothed) was asked for by the HUD everywhere, and their builds fell over it on five releases in a row. They get all five at once now.
+- **The test that comes before a release links them too** (`tools/check_ports.sh`): the phone's as Android's own tools do it (`~/opt/android/setup.sh` fetches them), the web's through Emscripten, each device side by side. Put back, the same fault stops it by name.
+- Begun: a phone's OpenGL ES 3 under the PC's whole drawing (`-DGHV_CORE=ON -DGHV_ES3=ON`, on a PC to try it): the same pictures to the dot. In no phone yet.
+- Tests: `GHV_LAB=file`: the same presses, to the millisecond, that are given to Guitar Hero 3 itself. `GHV_SHADERDUMP=folder`: each shader as the driver gets it.
+
 ## 2027-01-01 (20) — Guitar Hero 3's road, and a PS5 that hears you
 Asked for again and again as "the highway camera", and measured each time as the same: where the road lies and how fast it goes were Guitar Hero 3's already. With the game itself running beside ours, the same song at the same moment, it was plain what wasn't: everything painted on it.
 - **Its lines** (`src/road.inc`): a solid bar on every beat and a thinner one on every half (none at over 180 beats a minute), three to five lines of the screen thick however far off. Ours had World Tour's: a hair, on the beats alone, one or two in sight where theirs has five. They're what says how fast it goes.

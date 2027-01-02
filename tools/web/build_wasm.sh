@@ -76,7 +76,7 @@ build_one() {           # name, compiler flags
         # (the band's posing as every other device compiles it: android/app/jni/CMakeLists.txt)
         local more=""; case "$f" in src/band3d.c|src/aec.c) more="-O3 -ffast-math";; esac
         emcc $cf $more -c "$ROOT/$f" -o "$o/$(basename "$f" .c).o" & pids+=($!)
-        if (( ${#pids[@]} >= $(nproc) )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
+        if (( ${#pids[@]} >= ${GHV_JOBS:-$(nproc)} )); then wait "${pids[0]}"; pids=("${pids[@]:1}"); fi
     done
     for p in "${pids[@]}"; do wait "$p"; done
     emcc "$o"/*.o $LIBS -o "$OUT/$name.js" $PORTS -O2 $2 \
@@ -85,6 +85,8 @@ build_one() {           # name, compiler flags
     -sFORCE_FILESYSTEM=1 -lidbfs.js -sEXPORTED_RUNTIME_METHODS=FS,ENV,UTF8ToString,addRunDependency,removeRunDependency,FS_createPath,FS_createDataFile,FS_createPreloadedFile,FS_unlink \
     -sENVIRONMENT=web -sEXIT_RUNTIME=0
 }
+# (GHV_WEB_CHECK=1: does it still build and link, and no more - tools/check_ports.sh. The quickest way there, nothing of it is for a browser)
+if [ "${GHV_WEB_CHECK:-0}" = 1 ]; then CF="${CF/-O2/-O0}"; build_one check ""; echo "the web's builds and links"; exit 0; fi
 build_one ghvita_simd "-msimd128"
 build_one ghvita_plain ""
 cp "$ROOT/tools/web/pick.js" "$OUT/ghvita.js"
