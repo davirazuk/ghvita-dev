@@ -1900,4 +1900,12 @@ static const LangLine lang_de[] = {
     {"GH3 Precision (half)", "GH3-Präzision (halb)"},
     {"%sSpeed %d%%, this song", "%sTempo %d%%, nur dieser Song"},
     {"Songs play at 100%% again (they'd been left at %d%%)", "Songs laufen wieder mit 100%% (sie standen noch auf %d%%)"},
+    {"Phone graphics", "Handy-Grafik"},
+    {"Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.", "Voll ist das ganze Bild wie am PC. Leicht ist für ein Handy, das heiß wird oder nicht mitkommt. Ab dem nächsten Start."},
+    {"Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.", "Die Bahn von Guitar Hero 3 oder die von World Tour mit ihren Linien und Saiten. Nah, Hoch und Klassisch sind unsere."},
+    {"Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.", "Das von Guitar Hero 3 ist das strenge: Drückst du, wo keine Note ist, ist die Serie weg. Normal und die anderen verzeihen es."},
+    {"The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.", "Die Bahn ist jetzt durch die Kamera von Guitar Hero 3 selbst zu sehen. Die von World Tour steht in den Optionen, mit ihren Linien und Saiten."},
+    {"The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.", "Die Schienen daneben sind echtes Metall und leuchten: bernstein, grün und lila mit deinem Multiplikator, blau bei Star Power, rot kurz vor dem Scheitern. Die Zahlen sind größer."},
+    {"Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.", "Drücken, wo keine Note ist, beendet deine Serie wie in Guitar Hero 3, aber ein abgerutschter Daumen wird verziehen."},
+    {"Strong phones have the whole picture a computer has now. Options > Graphics has the light one.", "Starke Handys haben jetzt das ganze Bild eines Computers. Das leichte steht unter Optionen > Grafik."},
 };

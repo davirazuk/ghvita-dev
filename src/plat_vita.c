@@ -1292,6 +1292,7 @@ float plat_below(void)
 }
 
 void plat_too_much(const char * why) { (void)why; }
+int plat_phone_full(int set) { (void)set; return -1; }
 
 void * plat_gl_proc(const char * name)
 {

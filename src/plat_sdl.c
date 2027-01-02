@@ -22,6 +22,8 @@
 #include <dlfcn.h>
 #endif
 #ifdef __ANDROID__
+#include <dlfcn.h>
+#include <unistd.h>
 #include <SDL.h>
 #else
 #include <SDL2/SDL.h>
@@ -2782,6 +2784,58 @@ void plat_too_much(const char * why)
     plat_log("perf: too much for this device: %s", why);
 }
 
+// The two games in a phone's app, from Options: 1 the PC's whole picture, 0 the plain one, -1 nothing to choose (not a phone, or one that can only do the plain). set: what the next start is to be
+int plat_phone_full(int set)
+{
+#ifdef __ANDROID__
+    char p[600], s[80] = "";
+    snprintf(p, sizeof(p), "%s/draws.txt", SDL_AndroidGetInternalStoragePath());
+    FILE * f = fopen(p, set < 0 ? "r" : "w");
+    if (!f)
+        return -1;
+    if (set >= 0) {
+        fprintf(f, "%d chosen in Options\n", set ? 3 : 1), fclose(f);
+        return set;
+    }
+    if (!fgets(s, sizeof(s), f))
+        s[0] = 0;
+    fclose(f);
+    return s[0] == '3' ? 1 : strstr(s, "OpenGL ES") || strstr(s, "MB of memory") || s[0] != '1' ? -1 : 0;
+#else
+    (void)set;
+    return -1;
+#endif
+}
+
+#ifdef __ANDROID__
+// Android turns a phone's processor down as soon as a frame is done early, and the next one that's any more work finds it half asleep: a frame of 25 thousandths now and then in a song that takes 6. What a
+// game can say, from Android 13 on, is what it has to be done in and how long each one took (ADPF), and it's kept as awake as that wants
+static void phone_steady(double work_ms)
+{
+    typedef void * (*Manager)(void);
+    typedef void * (*Create)(void *, const int32_t *, size_t, int64_t);
+    typedef int (*Report)(void *, int64_t);
+    static Report report;
+    static void * session;
+    static bool tried;
+    if (!tried) {
+        tried = true;
+        void * lib = dlopen("libandroid.so", RTLD_NOW);
+        const Manager manager = lib ? (Manager)dlsym(lib, "APerformanceHint_getManager") : NULL;
+        const Create create = lib ? (Create)dlsym(lib, "APerformanceHint_createSession") : NULL;
+        report = lib ? (Report)dlsym(lib, "APerformanceHint_reportActualWorkDuration") : NULL;
+        void * m = manager && create && report ? manager() : NULL;
+        const int goal = plat_frame_goal();
+        const int32_t me = (int32_t)gettid();
+        // (half of a frame: told the whole of it, it'd let the work grow till it only just fits)
+        session = m ? create(m, &me, 1, (int64_t)(0.5e9 / (goal > 0 ? goal : 60))) : NULL;
+        plat_log("steady: Android %s", session ? "keeps the processor to a frame's time" : "has no such thing here");
+    }
+    if (session && work_ms > 0.05 && work_ms < 1000)
+        report(session, (int64_t)(work_ms * 1e6));
+}
+#endif
+
 static void upscale_frame(void)
 {
 #ifdef GHV_CORE
@@ -2957,6 +3011,9 @@ void plat_swap(void)
 #endif
     const double now = now_ms(), was = frame_from;
     frame_work = frame_from > 0 ? now - frame_from : 0;
+#ifdef __ANDROID__
+    phone_steady(frame_work);
+#endif
     swap_and_wait();
     frame_from = now_ms();
 #if defined(__PROSPERO__) || defined(GHV_PS5_TEST)

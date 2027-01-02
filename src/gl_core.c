@@ -240,6 +240,21 @@ void gc_meter(char * out, size_t size)
     memset(&meter, 0, sizeof(meter));
 }
 
+// the same for the frame just drawn alone: what made it a long one (GHV_SLOWLOG)
+void gc_frame(char * out, size_t size)
+{
+    static double us[M_KINDS];
+    static int n[M_KINDS];
+    double d[M_KINDS];
+    int k_[M_KINDS];
+    for (int k = 0; k < M_KINDS; k++) {
+        // (the meter's been read since, and began again)
+        d[k] = (meter.us[k] < us[k] ? meter.us[k] : meter.us[k] - us[k]) * 1e-3, k_[k] = meter.n[k] < n[k] ? meter.n[k] : meter.n[k] - n[k];
+        us[k] = meter.us[k], n[k] = meter.n[k];
+    }
+    snprintf(out, size, "%d draws %.1f ms, %d buffers %.1f, %d textures %.1f, %d targets %.1f, waiting %.1f", k_[M_DRAW], d[M_DRAW], k_[M_PUT], d[M_PUT], k_[M_TEX], d[M_TEX], k_[M_FB], d[M_FB], d[M_WAIT]);
+}
+
 // into a buffer where nobody's reading: said so, or the driver waits till the card's done with all of it
 static void put_now(GLenum target, uint32_t at, uint32_t bytes, const void * from)
 {
@@ -252,8 +267,65 @@ static void put_now(GLenum target, uint32_t at, uint32_t bytes, const void * fro
     glBufferSubData(target, (GLintptr)at, (GLsizeiptr)bytes, from);
 }
 
+// A buffer that's written as the game goes, open for good where the driver lets it be (EXT_buffer_storage): writing's a copy then, and no call at all. Opened and shut for each write, a phone's driver took
+// two thirds of a thousandth of a second over it: 35 a frame were 23 of an Adreno 830's 24 ms
+static uint8_t * open_at[NAMES];
+static uint32_t open_size[NAMES];
+#ifdef GHV_ES3
+static void (GL_APIENTRYP storage)(GLenum, GLsizeiptr, const void *, GLbitfield);
+enum { OPEN = GL_MAP_WRITE_BIT | 0x0040 | 0x0080 };     // (GL_MAP_PERSISTENT_BIT_EXT, GL_MAP_COHERENT_BIT_EXT)
+
+// (b: bound to target)
+static bool open_room(GLenum target, GLuint b, uint32_t size)
+{
+    if (!storage || b >= NAMES)
+        return false;
+    while (glGetError() != GL_NO_ERROR)
+        ;
+    storage(target, (GLsizeiptr)size, NULL, OPEN);
+    void * p = glGetError() == GL_NO_ERROR ? glMapBufferRange(target, 0, (GLsizeiptr)size, OPEN) : NULL;
+    if (!p)
+        return false;
+    open_at[b] = p, open_size[b] = size;
+    return true;
+}
+
+// does it do what it says? A buffer written so, and read back
+static void storage_look(void)
+{
+    const char * e = (const char *)gcGetString(GL_EXTENSIONS);
+    GLuint b = 0;
+    if (getenv("GHV_NOOPEN") || !e || !strstr(e, "GL_EXT_buffer_storage") || !(*(void **)&storage = plat_gl_proc("glBufferStorageEXT"))) {
+        storage = NULL;
+        return;
+    }
+    glGenBuffers(1, &b);
+    glBindBuffer(GL_COPY_WRITE_BUFFER, b);
+    bool ok = open_room(GL_COPY_WRITE_BUFFER, b, 256);
+    if (ok) {
+        memset(open_at[b], 0x5a, 256);
+        glDeleteBuffers(1, &b);
+        open_at[b] = NULL, open_size[b] = 0;
+        ok = glGetError() == GL_NO_ERROR;
+    }
+    if (!ok)
+        storage = NULL;
+}
+#else
+static bool open_room(GLenum target, GLuint b, uint32_t size)
+{
+    (void)target, (void)b, (void)size;
+    return false;
+}
+#endif
+
 static void put(GLenum target, uint32_t at, uint32_t bytes, const void * from)
 {
+    const GLuint b = target == GL_ARRAY_BUFFER ? real_array : loose_idx;
+    if (b && b < NAMES && open_at[b] && at + bytes <= open_size[b]) {
+        METER(M_PUT, memcpy(open_at[b] + at, from, bytes));
+        return;
+    }
     METER(M_PUT, put_now(target, at, bytes, from));
 }
 
@@ -278,7 +350,8 @@ static GLuint ring_room(Ring * r, GLenum target, uint32_t bytes, uint32_t step, 
             bind_array(*b);
         else
             bind_index(*b);
-        glBufferData(target, size, NULL, GL_DYNAMIC_DRAW);
+        if (!open_room(target, *b, size))
+            glBufferData(target, size, NULL, GL_DYNAMIC_DRAW);
     } else if (target == GL_ARRAY_BUFFER)
         bind_array(*b);
     else
@@ -852,7 +925,24 @@ void gcBufferData(GLenum target, GLsizeiptr size, const void * data, GLenum use)
         kept_size[W.array] = 0;
     if (again) {
         const uint32_t each = ((uint32_t)size + 63) & ~63u;
-        glBufferData(target, (GLsizeiptr)each * COPIES, NULL, use);
+        if (open_at[W.array] && open_size[W.array] >= each * COPIES) {
+            kept_size[W.array] = each, kept_at[W.array] = 0;
+            return;
+        }
+        if (open_at[W.array]) {
+            // (an open one's size is for good: to be bigger it's made anew, under its own name)
+            const GLuint b = W.array;
+            use_vao(vao_loose);
+            vao_forget(&b, 1);
+            for (int k = 0; k < ATTRS; k++)
+                if (loose[k].b == b)
+                    loose[k].b = 0, loose[k].stride = -1;
+            glDeleteBuffers(1, &b);
+            open_at[b] = NULL, open_size[b] = 0, real_array = 0;
+            bind_array(b);
+        }
+        if (!open_room(target, W.array, each * COPIES))
+            glBufferData(target, (GLsizeiptr)each * COPIES, NULL, use);
         kept_size[W.array] = each, kept_at[W.array] = 0;
         return;
     }
@@ -884,7 +974,7 @@ void gcDeleteBuffers(GLsizei n, const GLuint * b)
         if (!b[i])
             continue;
         if (b[i] < NAMES)
-            kept_size[b[i]] = 0;
+            kept_size[b[i]] = 0, open_at[b[i]] = NULL, open_size[b[i]] = 0;
         for (int k = 0; k < ATTRS; k++)
             if (loose[k].b == b[i])
                 loose[k].b = 0, loose[k].stride = -1;
@@ -1327,6 +1417,7 @@ bool gc_init(int w, int h, int samples)
     static const char * const by[3] = {"glDrawElementsBaseVertex", "glDrawElementsBaseVertexOES", "glDrawElementsBaseVertexEXT"};
     for (int i = 0; i < 3 && !draw_base && !getenv("GHV_NOBASE"); i++)          // (GHV_NOBASE=1: as on a phone without it)
         *(void **)&draw_base = plat_gl_proc(by[i]);
+    storage_look();
 #endif
     const GLuint v = shader(GL_VERTEX_SHADER, "", vs);
     for (int i = 0; i < 4; i++) {
@@ -1390,6 +1481,9 @@ bool gc_init(int w, int h, int samples)
     if (!ok && samples)
         ok = screen_make(w, h, samples = 0);
     W.ready = ok;
+#ifdef GHV_ES3
+    plat_log("gl core: buffers %s; a draw from any corner %s", storage ? "open for good" : "opened for each write", draw_base ? "said with it" : "said before it");
+#endif
     plat_log("gl core: %s, %s; a screen %d x %d, %d samples%s", (const char *)glGetString(GL_VERSION), (const char *)glGetString(GL_RENDERER), w, h, samples, ok ? "" : ": NOT TAKEN");
     return ok;
 }

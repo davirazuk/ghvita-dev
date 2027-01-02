@@ -1900,4 +1900,12 @@ static const LangLine lang_fr[] = {
     {"GH3 Precision (half)", "Précision de GH3 (moitié)"},
     {"%sSpeed %d%%, this song", "%sVitesse %d%%, cette chanson"},
     {"Songs play at 100%% again (they'd been left at %d%%)", "Les chansons sont de retour à 100%% (elles étaient restées à %d%%)"},
+    {"Phone graphics", "Graphismes du téléphone"},
+    {"Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.", "Complet, c'est toute l'image d'un PC. Légère, c'est pour un téléphone qui chauffe ou qui peine. Au prochain démarrage."},
+    {"Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.", "La piste de Guitar Hero 3, ou celle de World Tour avec ses lignes et ses cordes. Proche, Haute et Classique sont à nous."},
+    {"Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.", "Celle de Guitar Hero 3 est la stricte : appuie là où il n'y a pas de note et la série est perdue. La Normale et les autres pardonnent."},
+    {"The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.", "La piste est vue par la caméra de Guitar Hero 3 elle-même. Celle de World Tour est dans Options, avec ses lignes et ses cordes."},
+    {"The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.", "Les rails de chaque côté sont en vrai métal et s'allument : ambre, vert et violet avec ton multiplicateur, bleu en Star Power, rouge quand tu vas échouer. Les chiffres sont plus grands."},
+    {"Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.", "Appuyer là où il n'y a pas de note coupe ta série, comme dans Guitar Hero 3, mais un pouce qui glisse est pardonné."},
+    {"Strong phones have the whole picture a computer has now. Options > Graphics has the light one.", "Les téléphones puissants ont maintenant toute l'image d'un ordinateur. La version légère est dans Options > Graphismes."},
 };

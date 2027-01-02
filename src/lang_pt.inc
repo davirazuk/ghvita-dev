@@ -1917,4 +1917,12 @@ static const LangLine lang_pt[] = {
     {"GH3 Precision (half)", "Precisão do GH3 (metade)"},
     {"%sSpeed %d%%, this song", "%sVelocidade %d%%, só nesta música"},
     {"Songs play at 100%% again (they'd been left at %d%%)", "As músicas voltaram a 100%% (tinham ficado em %d%%)"},
+    {"Phone graphics", "Gráficos do celular"},
+    {"Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.", "Total é a imagem inteira, como no PC. Leve é pra celular que esquenta ou não dá conta. Vale na próxima vez que abrir."},
+    {"Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.", "A pista do Guitar Hero 3, ou a do World Tour com as linhas e cordas dela. Perto, Alta e Clássica são nossas."},
+    {"Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.", "A do Guitar Hero 3 é a rigorosa: apertou onde não tem nota, lá se vai a sequência. A Normal e as outras perdoam."},
+    {"The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.", "A pista agora é vista pela câmera do próprio Guitar Hero 3. A do World Tour está em Opções, com as linhas e as cordas dela."},
+    {"The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.", "Os trilhos ao lado são metal de verdade e acendem: âmbar, verde e roxo com o multiplicador, azul no Star Power, vermelho quando você está quase caindo. Os números estão maiores."},
+    {"Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.", "Apertar onde não tem nota acaba com a sequência, como no Guitar Hero 3, mas um dedo que escorrega é perdoado."},
+    {"Strong phones have the whole picture a computer has now. Options > Graphics has the light one.", "Celulares fortes agora têm a imagem inteira de um computador. Em Opções > Gráficos tem a leve."},
 };

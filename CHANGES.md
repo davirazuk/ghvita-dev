@@ -2,6 +2,21 @@
 
 Every change to the standalone game and to the port workspace is listed here, newest first.
 
+## 2027-01-01 (22) — Guitar Hero 3's camera, rails of metal, and a steady 60
+- **The highway's camera is Guitar Hero 3's** (`setup_camera`), worked out from the game itself running beside ours: one camera puts its road, its lanes and its notes where it has them at every moment, to a tenth of a dot. What was called that before was World Tour's, and so was 1348's: that one only had the road's paint changed.
+  World Tour's is a choice now (Options, Highway camera), with its own lines and strings; the classic look has its silver bars again, which 1348 had taken from it.
+- **Its lines and strings again, closer** (`src/road.inc`): the lines stop short of the road's edges and the road shows through them a little, the strings are dark wires with a light bead on every turn, as thick as they are up the whole road and so thinner and thinner to look at. The black clips are low bells. A long note that was missed
+  goes on down the road as a dull bar. The board is as bright as its picture.
+- **The rails are metal** (`src/steel.inc`), for both HUDs: brushed steel with a bright edge, a groove and screws, and the stage's own lamps running along it. They're back above the meters, one width from the plates down off the screen, and the meters' housing comes in to it without the chopped step it had.
+- **And they say how it's going**: a light in the groove beside the road, amber, green and purple with the multiplier, blue in Star Power with a pulse on every beat, red when it's nearly over; a multiplier gained runs up them. The dial's ring and number have the same colours (its 2 was lime and its 3 pink) and their own glow, and the
+  plates, their digits, the dial and the lamps are a size up.
+- **Guitar Hero 3's rules on buttons, a little kinder** (`tools/dev/gh3_rules.md`): every press is a strum, and one with no note there ends the streak. Free is what a thumb can't help: a bounce after a hit, a finger down during a long note, a chord landing finger by finger, a note lifted on to. Options > Timing window has the kinder ones.
+- **A steady 60 from the first song on.** A device's first song finds what it can hold before the count-in, not in the middle of it; what didn't help is given back; and the stage is drawn every other picture before it's ever left out (`extras_judge`, `first_look`; `test/pace_judge.c` tries it on six made-up devices).
+- **Phones have the PC's whole picture** where they can: a second game in the app, on OpenGL ES 3 (`android/app/jni/CMakeLists.txt`, `Strength.java`, `src/gl_core.c`), the same as a PC's to the dot. The first start times the phone's graphics and picks; one that doesn't get going falls back by itself, and Options > Graphics > Phone
+  graphics has the choice. Android is told how long a frame may take, so the processor doesn't doze off between them.
+- **A held note had a hair of a line across it** wherever its picture began again. And five buttons on the results' bar went over the end of a list of four: a crash, on some computers, after a song with a replay, a history and something to practise.
+- Tests: `GHV_EXACT`, `GHV_OLDBUTTONS`, `GHV_SLOWLOG` (what each slow frame did, on a phone too).
+
 ## 2027-01-01 (21) — Phones and the web, caught up
 - **Neither had an update since 1343.** One function that only a PC's drawing had (`gfx_smoothed`: how finely the screen's edges are smoothed) was asked for by the HUD everywhere, and their builds fell over it on five releases in a row. They get all five at once now.
 - **The test that comes before a release links them too** (`tools/check_ports.sh`): the phone's as Android's own tools do it (`~/opt/android/setup.sh` fetches them), the web's through Emscripten, each device side by side. Put back, the same fault stops it by name.

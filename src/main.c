@@ -9786,7 +9786,7 @@ static void results_screen(void)
         font_draw_shadow(res.ui, d, 185, 424, 20, RGBA(170, 235, 170, 255), ALIGN_CENTER);
     }
     }
-    const char * help[8] = {"btn_cross", "Continue", "btn_triangle", "Retry"};
+    const char * help[10] = {"btn_cross", "Continue", "btn_triangle", "Retry"};        // (five buttons at most: with eight places, practice, the replay and the history together went over its end)
     int nh = rogue_back ? 2 : 4;
     if (mp_round)
         help[1] = "Back to the lobby", nh = 2;
@@ -10016,7 +10016,7 @@ enum { O_SPEED, O_HIGHWAY, O_VENUE, O_BAND, O_SING, O_SINGDIFF, O_OFFSET, O_LAYO
        O_CAMERA, O_HWALPHA, O_VLIGHT, O_FLASH, O_POPUPS, O_TIMING, O_LIVE, O_VANISH, O_MISSSND, O_REAR, O_BEND, O_COUNTDOWN,
        O_RESET, O_FIVEPADS, O_DOUBLEKICK, O_EASYSUS, O_COUNTIN, O_SCREENS, O_PROGRESS, O_CUPS, O_DRIVE, O_AUTOREPRESS, O_FLATNOTES, O_NOTESIZE, O_WOBBLE, O_FIRE, O_CROWDHANDS, O_VIGNETTE, O_LYRICS, O_MENUMUSIC, O_SINGSP, O_SHRINKCHECK, O_GHOST, O_RIVAL, O_WINDOW, O_LIGHTFX, O_SONGSPEED,
        O_FRAMERATE, O_STILLCAM, O_PRESET,
-       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_OWN, O_COUNT };
+       O_BACKDROP, O_RATINGS, O_HWLEN, O_SUDDEN, O_HARDROCK, O_TAPS, O_ARCADE, O_UISTYLE, O_HUDSTYLE, O_ENGINE, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_KEEPSING, O_VOICESTYLE, O_TOUCHFRETS, O_STRUM, O_VOFFSET, O_CALA, O_CALV, O_HITWIN, O_HAPTICS, O_PHONEFULL, O_CONTROLLERS, O_SHRINKNEW, O_HWLAT, O_KEYMAP, O_DISC, O_FPS_CAP, O_VSYNC, O_RSCALE, O_LANG, O_SETUP, O_UPDATES, O_FULL, O_SMOOTH, O_MIC, O_RESCAN, O_PICTURE, O_SPAM, O_OWN, O_COUNT };
 
 // the options by subject, L and R between them
 enum { OPT_TABS = 12, OPT_TAB_MAX = 24 };
@@ -10033,7 +10033,7 @@ static const int opt_tabs[OPT_TABS][OPT_TAB_MAX + 1] = {
     {O_VENUE, O_BACKDROP, O_VLIGHT, O_STILLCAM, O_BAND, O_PICK0, O_PICK1, O_PICK2, O_PICK3, O_CROWDHANDS, O_SCREENS, O_FLASH, O_VIGNETTE, -1},
     // (and for the frame rate: where the device has one of its own to follow it's O_FPS_CAP, else O_FRAMERATE. Both were shown, "Frame rate 60 fps" over
     // "Frame cap 240 fps")
-    {O_PRESET, O_PICTURE, O_FULL, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_SMOOTH, O_LIGHTFX, -1},
+    {O_PRESET, O_PICTURE, O_FULL, O_FRAMERATE, O_FPS_CAP, O_VSYNC, O_RSCALE, O_SMOOTH, O_LIGHTFX, O_PHONEFULL, -1},
     {O_MUSIC, O_SFX, O_CROWD, O_MENUMUSIC, O_DRUMHITS, O_MISSSND, O_BEND, -1},
     {O_SING, O_SINGDIFF, O_SINGSP, O_MIC, O_VOICESTYLE, O_KEEPSING, -1},
     {O_DRIVE, O_RESCAN, O_DISC, O_SHRINKNEW, O_SHRINKCHECK, -1}
@@ -10064,7 +10064,7 @@ static void opt_list_make(bool phone)
                 continue;               // a PC has no tilt, no rear pad, no Vita buttons to lay out
             if (o == O_KEYMAP && !game_pc_keys)
                 continue;               // only a PC plays on its keyboard
-            if ((o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2) || (o == O_PICTURE && plat_screen_mode(-1, NULL, 0) < 0) || (o == O_DRIVE && !songs_drive()))
+            if ((o == O_PHONEFULL && plat_phone_full(-1) < 0) || (o == O_FULL && plat_full_screen(-1) < 0) || (o == O_SMOOTH && plat_smooth(-1) < 0) || (o == O_MIC && plat_mics(0, NULL, 0) < 2) || (o == O_PICTURE && plat_screen_mode(-1, NULL, 0) < 0) || (o == O_DRIVE && !songs_drive()))
                 continue;               // (a PC's window; one microphone's no choice; and a PS5's picture)
 #ifdef GHV_PS5
             if (o == O_KEYMAP || o == O_TOUCHFRETS || o == O_FULL || o == O_VSYNC || o == O_FPS_CAP || o == O_FRAMERATE)
@@ -10349,12 +10349,16 @@ static void option_text(int i, char * name, char * value, size_t n)
             snprintf(value, n, "%s", cfg.vsync ? "The screen's" : "No limit");
         break;
     case O_VSYNC: strcpy(name, "V-Sync"); snprintf(value, n, "%s", cfg.vsync ? "On" : "Off"); break;
+    case O_PHONEFULL:
+        strcpy(name, "Phone graphics");
+        snprintf(value, n, "%s", plat_phone_full(-1) == 1 ? "Full" : "Light");
+        break;
     case O_RSCALE:
         strcpy(name, "Resolution");
         snprintf(value, n, "%s", cfg.render_scale >= 100 ? "Full" : cfg.render_scale >= 75 ? "3/4" : "Half");
         break;
     case O_CAMERA: {
-        static const char * views[4] = {"World Tour", "Close", "High", "Classic (old)"};
+        static const char * views[5] = {"Guitar Hero 3", "Close", "High", "Classic (old)", "World Tour"};
         strcpy(name, "Highway camera");
         snprintf(value, n, "%s", views[cfg.camera]);
         break;
@@ -10720,7 +10724,11 @@ static void change_option(int i, int d)
         cfg.vsync = !cfg.vsync;
         plat_vsync(cfg.vsync);
         break;
-    case O_CAMERA: cfg.camera = (cfg.camera + d + 4) % 4; break;
+    case O_CAMERA: {
+        static const int next[5] = {4, 2, 3, 0, 1}, back[5] = {3, 4, 1, 2, 0};      // (Guitar Hero 3's, World Tour's, then the nearer, the higher and the old one)
+        cfg.camera = d < 0 ? back[cfg.camera] : next[cfg.camera];
+        break;
+    }
     case O_HWALPHA: cfg.highway_alpha = clampi(cfg.highway_alpha + d, 0, 10); break;
     case O_VLIGHT: cfg.venue_light = clampi(cfg.venue_light + d, 0, 10); break;
     case O_FLASH: cfg.flashes = (cfg.flashes + d + 3) % 3; break;
@@ -10770,6 +10778,7 @@ static void change_option(int i, int d)
     case O_PROGRESS: cfg.no_progress = !cfg.no_progress; break;
     case O_CUPS: cfg.cup_skin = !cfg.cup_skin; break;
     case O_SPAM: cfg.spam_help = !cfg.spam_help; break;
+    case O_PHONEFULL: plat_phone_full(plat_phone_full(-1) != 1); break;
     case O_AUTOREPRESS: cfg.auto_repress = !cfg.auto_repress; break;
     case O_FLATNOTES: cfg.flat_notes = !cfg.flat_notes; break;
     case O_NOTESIZE: cfg.note_size = (cfg.note_size + d + 3) % 3; break;
@@ -11164,6 +11173,9 @@ static void options_screen(void)
         "The song's cover on two screens hanging over the stage.",
         "A thin line along the top edge showing how far through the song you are.",
         "The look of the cups at the end of the highway.",
+        [O_WINDOW] = "Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.",
+        [O_CAMERA] = "Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.",
+        [O_PHONEFULL] = "Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.",
         [O_SPAM] = "Guitar Hero 3 wants every note of a fast run hit. Or keep hitting, and the run plays along.",
         [O_AUTOREPRESS] = "Green, red over it, green again: the green plays by itself even with red still down.",
         "Lying on the neck, turned with the lanes, or standing up facing you.",
@@ -13031,6 +13043,10 @@ static void news_screen(void)
         go(S_TITLE);
 #endif
     static const char * const lines[] = {
+        "The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.",
+        "The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.",
+        "Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.",
+        "Strong phones have the whole picture a computer has now. Options > Graphics has the light one.",
         "Guitar Hero 3's rules are the default: its timing, its note speed for each difficulty, its meter and its overstrums. Everything else is still in Options, Gameplay.",
         "The highway comes up as a song starts and takes a knock when you lose your multiplier, and a song is over four seconds after your last note.",
         "The notes reach the line together with the sound: the game makes up for the time a screen takes to show them.",
@@ -15362,6 +15378,22 @@ static void run_screen(void)
 #include <SDL.h>                // SDL's Java side calls SDL_main
 int main(int argc, char * argv[])
 {
+#if defined(__ANDROID__) && defined(GHV_TESTENV)
+    {
+        // a test build on a phone (never a release's): the tests' switches out of a file beside the songs, "GHV_NAME=value" a line
+        // (not by fopen: the game's own goes by where its pictures are, which nobody has said yet - asked now, it remembers the wrong place, and World Tour's whole bake is gone)
+        char p[600];
+        const char * at = SDL_AndroidGetExternalStoragePath();
+        snprintf(p, sizeof(p), "%s/test_env.txt", at ? at : "");
+        SDL_RWops * rw = SDL_RWFromFile(p, "rb");
+        char * all = rw ? SDL_LoadFile_RW(rw, NULL, 1) : NULL;
+        for (char * l = all ? strtok(all, "\r\n") : NULL; l; l = strtok(NULL, "\r\n")) {
+            char * eq = strchr(l, '=');
+            if (eq)
+                *eq = 0, setenv(l, eq + 1, 1);
+        }
+    }
+#endif
     (void)argc;
     (void)argv;
 #else
@@ -15689,8 +15721,22 @@ int main(void)
             static int slowlog = -1;
             if (slowlog < 0)
                 slowlog = getenv("GHV_SLOWLOG") ? (atoi(getenv("GHV_SLOWLOG")) > 1 ? atoi(getenv("GHV_SLOWLOG")) : 25) : 0;
-            if (slowlog && ft > slowlog * 1000.0)
-                fprintf(stderr, "slow frame %.1f ms screen %d (pictures %.1f ms)\n", ft / 1000, drawn, (gfx_load_us - l0) / 1000);
+            if (slowlog) {
+                // (and how long since the frame before began: a screen held back after a quick one is the screen's doing, or the card's)
+                static double before;
+                const double all = before > 0 ? f0 - before : 0;
+                char gl[200] = "";
+#ifdef GHV_CORE
+                extern void gc_frame(char * out, size_t size);
+                gc_frame(gl, sizeof(gl));
+#endif
+                static double last_ft, last_load;
+                static char last_gl[200];
+                if (all > slowlog * 1000.0)
+                    plat_log("slow frame: %.1f ms, %.1f of it ours, screen %d at %.2f (pictures %.1f ms) %s", all / 1000, last_ft / 1000, drawn, game_time(), last_load / 1000, last_gl);
+                before = f0, last_ft = ft, last_load = gfx_load_us - l0;
+                snprintf(last_gl, sizeof(last_gl), "%s", gl);
+            }
 #else
             // the Vita's log: what made a menu hang. Each line is a write to the card: frames crawling one after another
             // wrote one a frame and slowed them further, so at most a line every 2 s, with how many were left out

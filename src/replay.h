@@ -15,8 +15,8 @@ typedef struct {
     float pitch, level;         // what the microphone heard (MIDI, -1 nothing; loudness), when singing
 } RFrame;
 
-enum { RF_SP = 1, RF_SING = 2, RF_SPON = 4, RF_STRAY = 8, RF_STRUCK = 16, RF_GUITAR = 32 };      // RF_SPON: Star Power on (played together: their frames); RF_STRAY: an overstrum;
-// RF_STRUCK: its lanes are one note, struck (or played on its fret) as a guitar plays it: that note and no other; RF_GUITAR: played with a strum
+enum { RF_SP = 1, RF_SING = 2, RF_SPON = 4, RF_STRAY = 8, RF_STRUCK = 16, RF_GUITAR = 32, RF_BUTTONS = 64 };      // RF_SPON: Star Power on (played together: their frames); RF_STRAY: an overstrum;
+// RF_STRUCK: its lanes are one note, struck (or played on its fret) as a guitar plays it: that note and no other; RF_GUITAR: played with a strum; RF_BUTTONS: each press of a button was one (game.c's press_strums)
 
 typedef struct {
     char song[256];             // the song's folder

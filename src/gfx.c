@@ -2864,7 +2864,7 @@ static float tgt_x0 = 0, tgt_x1 = SCREEN_W;
 #if defined(SMALL_FB) || defined(__vita__)
 #define STAGE_FB 1
 static bool no_fb;                      // (this device won't have a picture drawn into: the corner, and copied)
-static struct { Tex * t; float k; bool on; } small;     // the stage in a picture of its own, smaller than the screen (gfx_small)
+static struct { Tex * t; float k; bool on, laid; } small;     // the stage in a picture of its own, smaller than the screen (gfx_small)
 #endif
 
 static void pic_view(int * vx, int * vy, int * vw, int * vh, int * fw, int * fh)
@@ -3302,6 +3302,8 @@ bool gfx_keep(void)
         return false;
     }
     return true;
+#elif defined(STAGE_FB)
+    return small.t && small.laid;
 #else
     return false;
 #endif
@@ -3816,7 +3818,7 @@ static bool small_start(int sw, int sh, float k)
         return false;
     gfx_flush();
     fb_on(small.t->fbo);
-    small.k = k, small.on = true;
+    small.k = k, small.on = true, small.laid = false;
     current_tex = NULL;
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, sw, sh);
@@ -3846,7 +3848,10 @@ bool gfx_small(int lines)
         return false;
 #endif
     pic_view(&x, &y, &w, &h, &fw, &fh);
-    if (lines < 64 || h < 64 || lines * 20 > h * 19)
+    // (below nothing: as many as there are, in a picture of its own all the same - one that's going to be laid down twice, gfx_keep)
+    const bool all = lines < 0;
+    lines = all ? h : lines;
+    if (lines < 64 || h < 64 || (!all && lines * 20 > h * 19))
         return false;
     // (whole pixels both ways, and a multiple of four: the picture's own edges fall on them. The lines are the picture's: a phone held upright has its buttons under it, in the same window)
     const int sh = (fh == h ? lines : (int)((float)fh * lines / h + 0.5f)) & ~3, sw = (int)((float)fw * sh / fh + 3) & ~3;
@@ -3860,15 +3865,9 @@ bool gfx_small(int lines)
 #endif
 }
 
-void gfx_small_done(void)
-{
 #ifdef STAGE_FB
-    if (!small.on)
-        return;
-    gfx_flush();
-    small.on = false;
-    fb_on(0);
-    current_tex = NULL;
+static void small_lay(void)
+{
     // over all of the window, corner to corner, whatever part of it is the picture's
     int x, y, w, h, fw, fh;
     pic_view(&x, &y, &w, &h, &fw, &fh);
@@ -3889,6 +3888,20 @@ void gfx_small_done(void)
     gfx_flush();
     glEnable(GL_BLEND);
     gfx_2d();
+}
+#endif
+
+void gfx_small_done(void)
+{
+#ifdef STAGE_FB
+    if (!small.on)
+        return;
+    gfx_flush();
+    small.on = false;
+    fb_on(0);
+    current_tex = NULL;
+    small_lay();
+    small.laid = true;
 #endif
 }
 
@@ -3903,6 +3916,14 @@ bool gfx_show_kept(void)
     gfx_flush();
     whole_window(kept_tex, fw, fh, fw, fh, fw, fh, false);
     gfx_2d();
+    return true;
+#elif defined(STAGE_FB)
+    int x, y, w, h, fw, fh;
+    pic_view(&x, &y, &w, &h, &fw, &fh);
+    if (!small.t || !small.laid || small.on || tgt_on || (int)((float)fw * small.t->h / fh + 3) / 4 != small.t->w / 4)
+        return false;                   // (none, or the window's another shape since)
+    gfx_flush();
+    small_lay();
     return true;
 #else
     return false;

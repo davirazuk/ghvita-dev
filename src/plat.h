@@ -126,6 +126,7 @@ void plat_render_whole(bool on);    // (that's been done: the rest of this frame
 // a phone held upright: the screen under the picture, in the game's units (960 across); 0 otherwise. A finger there
 // comes in with y past SCREEN_H
 float plat_below(void);
+int plat_phone_full(int set);               // the two games in a phone's app: 1 the PC's whole picture, 0 the plain one, -1 no choice. set 0 or 1: what the next start is
 void plat_too_much(const char * why);      // a song couldn't be held at 60 a second with everything let go of (a phone has a plainer game to start next time)
 void * plat_gl_proc(const char * name);   // an OpenGL function past 1.1 by name (NULL: none)
 void plat_portrait_song(bool on);    // a song's own portrait layout (on) or a menu's (the whole picture)

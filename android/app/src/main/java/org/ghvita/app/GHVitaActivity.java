@@ -11,9 +11,13 @@ import org.libsdl.app.SDLActivity;
 // SDL's activity, with the game's art unpacked first: the game reads its files by path (fopen), so the APK's "ghv"
 // folder is copied into the app's own storage (files/assets) the first time each build starts.
 public class GHVitaActivity extends SDLActivity {
+    private static String game;             // (the one this process started: Strength)
+
     @Override
     protected String[] getLibraries() {
-        return new String[] { "SDL2", "main" };
+        if (game == null)                   // (asked for more than once a start)
+            game = Strength.full(this) ? "main3" : "main";
+        return new String[] { "SDL2", game };
     }
 
     @Override

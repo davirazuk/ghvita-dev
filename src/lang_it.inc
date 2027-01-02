@@ -1900,4 +1900,12 @@ static const LangLine lang_it[] = {
     {"GH3 Precision (half)", "Precisione di GH3 (metà)"},
     {"%sSpeed %d%%, this song", "%sVelocità %d%%, solo questa canzone"},
     {"Songs play at 100%% again (they'd been left at %d%%)", "Le canzoni tornano al 100%% (erano rimaste al %d%%)"},
+    {"Phone graphics", "Grafica del telefono"},
+    {"Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.", "Completo è tutta l'immagine di un PC. Leggera è per un telefono che scalda o non ce la fa. Dal prossimo avvio."},
+    {"Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.", "La pista di Guitar Hero 3, o quella di World Tour con le sue linee e corde. Vicina, Alta e Classica sono nostre."},
+    {"Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.", "Quella di Guitar Hero 3 è la severa: premi dove non c'è nota e la serie è persa. La Normale e le altre perdonano."},
+    {"The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.", "La pista ora si vede con la telecamera di Guitar Hero 3. Quella di World Tour è in Opzioni, con le sue linee e corde."},
+    {"The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.", "I binari ai lati sono di vero metallo e si accendono: ambra, verde e viola con il moltiplicatore, blu in Star Power, rosso quando stai per fallire. I numeri sono più grandi."},
+    {"Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.", "Premere dove non c'è nota interrompe la serie, come in Guitar Hero 3, ma un pollice che scivola è perdonato."},
+    {"Strong phones have the whole picture a computer has now. Options > Graphics has the light one.", "I telefoni potenti ora hanno tutta l'immagine di un computer. In Opzioni > Grafica c'è quella leggera."},
 };

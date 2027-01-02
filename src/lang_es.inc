@@ -1900,4 +1900,12 @@ static const LangLine lang_es[] = {
     {"GH3 Precision (half)", "Precisión de GH3 (la mitad)"},
     {"%sSpeed %d%%, this song", "%sVelocidad %d%%, solo en esta canción"},
     {"Songs play at 100%% again (they'd been left at %d%%)", "Las canciones vuelven al 100%% (se habían quedado en %d%%)"},
+    {"Phone graphics", "Gráficos del móvil"},
+    {"Full is the whole picture a PC has. Light is for a phone that gets hot or can't keep up. From the next start.", "Total es la imagen entera, como en un PC. Ligera es para un móvil que se calienta o no da abasto. Desde el próximo arranque."},
+    {"Guitar Hero 3's road, or World Tour's with its own lines and strings. Close, High and Classic are ours.", "La pista de Guitar Hero 3, o la de World Tour con sus líneas y cuerdas. Cerca, Alta y Clásica son nuestras."},
+    {"Guitar Hero 3's is the strict one: press where there's no note and the streak's gone. Normal and the others let it go.", "La de Guitar Hero 3 es la estricta: pulsas donde no hay nota y adiós a la racha. La Normal y las demás lo perdonan."},
+    {"The highway is seen by Guitar Hero 3's own camera now. World Tour's is in Options, with its own lines and strings.", "La pista se ve ahora con la cámara del propio Guitar Hero 3. La de World Tour está en Opciones, con sus líneas y cuerdas."},
+    {"The rails beside it are real metal and light up: amber, green and purple with your multiplier, blue in Star Power, red when you're about to fail. The numbers are bigger.", "Los raíles de los lados son metal de verdad y se encienden: ámbar, verde y morado con el multiplicador, azul en Star Power, rojo cuando estás a punto de caer. Los números son más grandes."},
+    {"Pressing where there's no note ends your streak, as in Guitar Hero 3, but a thumb that slips is forgiven.", "Pulsar donde no hay nota corta la racha, como en Guitar Hero 3, pero a un pulgar que resbala se le perdona."},
+    {"Strong phones have the whole picture a computer has now. Options > Graphics has the light one.", "Los móviles potentes tienen ahora la imagen entera de un ordenador. En Opciones > Gráficos está la ligera."},
 };
